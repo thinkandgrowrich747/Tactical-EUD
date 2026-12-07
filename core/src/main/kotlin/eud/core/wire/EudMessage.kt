@@ -45,6 +45,18 @@ sealed interface EudMessage {
 
     /** Ask other EUDs to re-broadcast their PLI and waypoints (e.g. after joining). */
     data object SyncRequest : EudMessage
+
+    /** A drone this EUD picked up via Remote ID, shared so the whole team sees it. */
+    data class DroneSighting(
+        val uasId: String,
+        val uaType: Int,
+        val point: GeoPoint?,
+        val heightM: Double?,
+        val speedMps: Double?,
+        val directionDeg: Double?,
+        val operator: GeoPoint?,
+        val timeSec: Long,
+    ) : EudMessage
 }
 
 object EudCodec {
@@ -57,6 +69,7 @@ object EudCodec {
     private const val F_SOS = 4
     private const val F_SOS_CANCEL = 5
     private const val F_SYNC = 6
+    private const val F_DRONE = 7
 
     fun encode(msg: EudMessage): ByteArray {
         val body = ProtoWriter().apply {
@@ -90,6 +103,16 @@ object EudCodec {
                     fixed32(2, msg.timeSec.toInt())
                 }
                 EudMessage.SyncRequest -> message(F_SYNC) { }
+                is EudMessage.DroneSighting -> message(F_DRONE) {
+                    string(1, msg.uasId.take(20))
+                    uint32(2, msg.uaType)
+                    msg.point?.let { point(3, it) }
+                    msg.heightM?.let { sint32(4, it.roundToInt()) }
+                    msg.speedMps?.let { uint32(5, (it * 10).roundToInt().coerceAtLeast(0)) }
+                    msg.directionDeg?.let { uint32(6, it.roundToInt().mod(360)) }
+                    msg.operator?.let { point(7, it) }
+                    fixed32(8, msg.timeSec.toInt())
+                }
             }
         }.toByteArray()
         return byteArrayOf(MAGIC, VERSION) + body
@@ -114,6 +137,7 @@ object EudCodec {
                         EudMessage.SosCancel(cs, t)
                     }
                     F_SYNC -> EudMessage.SyncRequest
+                    F_DRONE -> decodeDrone(r)
                     else -> continue
                 }
             }
@@ -150,6 +174,22 @@ object EudCodec {
         }
         if (id.isEmpty()) return null
         return EudMessage.WaypointAdd(id, name, WaypointType.fromCode(type), p ?: return null, t, note)
+    }
+
+    private fun decodeDrone(r: ProtoReader): EudMessage.DroneSighting {
+        var id = ""; var type = 0; var p: GeoPoint? = null; var h: Double? = null; var spd: Double? = null
+        var dir: Double? = null; var op: GeoPoint? = null; var t = 0L
+        for (x in r) when (x.number) {
+            1 -> id = x.asString
+            2 -> type = x.asInt
+            3 -> p = readPoint(x.asMessage())
+            4 -> h = x.asSInt.toDouble()
+            5 -> spd = x.asInt / 10.0
+            6 -> dir = x.asInt.toDouble()
+            7 -> op = readPoint(x.asMessage())
+            8 -> t = x.asUInt
+        }
+        return EudMessage.DroneSighting(id, type, p, h, spd, dir, op, t)
     }
 
     private fun decodeSos(r: ProtoReader): EudMessage.Sos {

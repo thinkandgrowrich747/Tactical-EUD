@@ -175,6 +175,13 @@ fun SetupScreen(repo: EudRepository) {
             Switch(settings.nightRed, { v -> repo.settings.update { it.copy(nightRed = v) } })
         }
 
+        Section("Drone detection")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Share drones I detect with my team", Modifier.weight(1f))
+            Switch(settings.shareDrones, { v -> repo.settings.update { it.copy(shareDrones = v) } })
+        }
+        Text("Sends one short radio message per drone per minute, so teammates out of Bluetooth range see it too.", style = MaterialTheme.typography.bodySmall)
+
         Section("Legal shooting light")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Before sunrise:")

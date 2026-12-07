@@ -25,6 +25,9 @@ object MapStyle {
     const val SRC_WPT = "wpts"
     const val SRC_TRACKS = "tracks"
     const val SRC_ME = "me"
+    const val SRC_DRONES = "drones"
+    const val SRC_DRONE_LINES = "drone-lines"
+    const val LAYER_DRONES = "drone-layer"
     const val LAYER_TEAM = "team-layer"
     const val LAYER_WPT = "wpt-layer"
     const val LAYER_ME = "me-layer"
@@ -53,10 +56,13 @@ object MapStyle {
             sources.put("basemap", it)
             layers.put(JSONObject().put("id", "basemap").put("type", "raster").put("source", "basemap"))
         }
-        for (id in listOf(SRC_TRACKS, SRC_WPT, SRC_TEAM, SRC_ME)) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty)))
+        for (id in listOf(SRC_TRACKS, SRC_WPT, SRC_TEAM, SRC_ME, SRC_DRONES, SRC_DRONE_LINES)) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty)))
         layers.put(JSONObject().put("id", "tracks-layer").put("type", "line").put("source", SRC_TRACKS)
             .put("paint", JSONObject().put("line-color", "#ffca28").put("line-width", 3).put("line-opacity", 0.85)))
-        for ((layer, src) in listOf(LAYER_WPT to SRC_WPT, LAYER_TEAM to SRC_TEAM, LAYER_ME to SRC_ME)) {
+        // Dashed line from each drone to its operator.
+        layers.put(JSONObject().put("id", "drone-line-layer").put("type", "line").put("source", SRC_DRONE_LINES)
+            .put("paint", JSONObject().put("line-color", "#ff6d00").put("line-width", 2).put("line-dasharray", JSONArray(listOf(2, 2)))))
+        for ((layer, src) in listOf(LAYER_WPT to SRC_WPT, LAYER_DRONES to SRC_DRONES, LAYER_TEAM to SRC_TEAM, LAYER_ME to SRC_ME)) {
             layers.put(JSONObject().put("id", layer).put("type", "symbol").put("source", src).put("layout", JSONObject()
                 .put("icon-image", JSONArray(listOf("get", "icon")))
                 .put("icon-allow-overlap", true)
@@ -108,6 +114,32 @@ object MapStyle {
         return fc(listOf(point(lat, lon, JSONObject().put("icon", icon.id).put("kind", "me")))) to listOf(icon)
     }
 
+    /** Drones (orange triangles) and their operators (orange X), from Remote ID. */
+    fun droneFeatures(drones: List<eud.core.detect.Drone>): Triple<String, String, List<Icon>> {
+        val icons = ArrayList<Icon>()
+        val feats = ArrayList<JSONObject>()
+        val lines = ArrayList<JSONObject>()
+        val orange = Color.rgb(255, 109, 0)
+        for (d in drones) {
+            val p = d.point
+            if (p != null) {
+                val label = "DRONE" + (d.heightM?.let { " ${it.toInt()}m" } ?: "") + (d.reportedBy?.let { " (via $it)" } ?: "")
+                val icon = Icon("drone-$label", label, orange, MarkerArt.Shape.TRIANGLE)
+                icons += icon
+                feats += point(p.lat, p.lon, JSONObject().put("icon", icon.id).put("kind", "drone").put("id", d.key))
+            }
+            val op = d.operator
+            if (op != null) {
+                val icon = Icon("drone-op", "PILOT", orange, MarkerArt.Shape.CROSS)
+                icons += icon
+                feats += point(op.lat, op.lon, JSONObject().put("icon", icon.id).put("kind", "drone").put("id", d.key))
+                if (p != null) lines += JSONObject().put("type", "Feature").put("properties", JSONObject())
+                    .put("geometry", JSONObject().put("type", "LineString").put("coordinates", JSONArray(listOf(JSONArray(listOf(p.lon, p.lat)), JSONArray(listOf(op.lon, op.lat))))))
+            }
+        }
+        return Triple(fc(feats), fc(lines), icons)
+    }
+
     fun trackFeatures(tracks: List<Track>): String = fc(tracks.map { t ->
         JSONObject().put("type", "Feature").put("properties", JSONObject().put("name", t.name))
             .put("geometry", JSONObject().put("type", "LineString").put("coordinates", JSONArray(t.points.map { JSONArray(listOf(it.lon, it.lat)) })))
@@ -130,7 +162,7 @@ object MapStyle {
 
 /** Draws a marker (dot or diamond) with its label to the right, on a dark halo for readability. */
 object MarkerArt {
-    enum class Shape { CIRCLE, DIAMOND }
+    enum class Shape { CIRCLE, DIAMOND, TRIANGLE, CROSS }
     const val DOT_CENTER = 14f // px from the left edge to the dot's center, before density scaling
 
     fun bitmap(label: String, color: Int, shape: Shape, density: Float): Bitmap {
@@ -154,6 +186,15 @@ object MarkerArt {
             Shape.DIAMOND -> {
                 val p = Path().apply { moveTo(cx, cy - r); lineTo(cx + r, cy); lineTo(cx, cy + r); lineTo(cx - r, cy); close() }
                 c.drawPath(p, fill); c.drawPath(p, stroke)
+            }
+            Shape.TRIANGLE -> {
+                val p = Path().apply { moveTo(cx, cy - r); lineTo(cx + r, cy + r * 0.8f); lineTo(cx - r, cy + r * 0.8f); close() }
+                c.drawPath(p, fill); c.drawPath(p, stroke)
+            }
+            Shape.CROSS -> {
+                val w = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; strokeWidth = 4 * d; strokeCap = Paint.Cap.ROUND }
+                val k = r * 0.8f
+                c.drawLine(cx - k, cy - k, cx + k, cy + k, w); c.drawLine(cx - k, cy + k, cx + k, cy - k, w)
             }
         }
         if (label.isNotEmpty()) {

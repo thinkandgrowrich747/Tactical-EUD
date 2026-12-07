@@ -33,6 +33,9 @@ pretend teammates so you can see the map, team list, chat and SOS working.
    - **Chat**: send a message; it shows "delivered" and Bravo answers.
    - **Setup → Charlie sends SOS**: alarm notification, red banner, red marker.
    - **SOS** button: long-press to send your own; tap it again to cancel.
+   - **Detect**: a pretend drone circles south-east of you (orange triangle on the map, with a
+     dashed line to its pilot's X). After a few seconds you also get a "possible tracker
+     following you" warning from a simulated AirTag.
    - **Tools**: compass pointer to your target, MGRS, legal shooting light.
    - **Setup → Night mode** for the red UI.
 

@@ -1,5 +1,6 @@
 package eud.core
 
+import eud.core.demo.DemoSky
 import eud.core.geo.Geo
 import eud.core.geo.Mgrs
 import eud.core.io.GpxKml
@@ -275,5 +276,67 @@ class DemoTeamTest {
         assertTrue(sos.state.reduce(demo.charlieSosCancel(now), now).state.activeSos.isEmpty())
         // Bravo actually moves
         assertTrue(Geo.distanceM(demo.bravoPosition(now), demo.bravoPosition(now + 300_000)) > 50)
+    }
+}
+
+class DetectionTest {
+    private val here = GeoPoint(40.34, -105.68, 2900.0)
+
+    @Test fun remoteIdRoundTrip() {
+        val p = GeoPoint(40.335, -105.672)
+        val loc = eud.core.detect.RemoteId.encodeLocation(p, 3000.0, 95.5, 270.0, 12.25, -1.5)
+        val m = eud.core.detect.RemoteId.decodeMessage(loc).single() as eud.core.detect.RemoteId.Location
+        assertEquals(p.lat, m.point!!.lat, 1e-6); assertEquals(p.lon, m.point!!.lon, 1e-6)
+        assertEquals(3000.0, m.altitudeM); assertEquals(95.5, m.heightM)
+        assertEquals(270.0, m.directionDeg); assertEquals(12.25, m.speedMps); assertEquals(-1.5, m.verticalSpeedMps)
+        val fast = eud.core.detect.RemoteId.decodeMessage(eud.core.detect.RemoteId.encodeLocation(p, 0.0, 0.0, 10.0, 100.0)).single() as eud.core.detect.RemoteId.Location
+        assertEquals(100.0, fast.speedMps!!, 0.75)
+
+        val basic = eud.core.detect.RemoteId.decodeMessage(eud.core.detect.RemoteId.encodeBasicId("ABC123", eud.core.detect.RemoteId.UaType.MULTIROTOR)).single() as eud.core.detect.RemoteId.BasicId
+        assertEquals("ABC123", basic.uasId); assertEquals(eud.core.detect.RemoteId.UaType.MULTIROTOR, basic.uaType); assertEquals(1, basic.idType)
+
+        val pack = eud.core.detect.RemoteId.pack(eud.core.detect.RemoteId.encodeBasicId("X1", eud.core.detect.RemoteId.UaType.AEROPLANE), loc,
+            eud.core.detect.RemoteId.encodeSystem(GeoPoint(40.0, -105.0, 1600.0)), eud.core.detect.RemoteId.encodeOperatorId("OP1"))
+        val msgs = eud.core.detect.RemoteId.decodeWifiVendorIe(eud.core.detect.RemoteId.wifiVendorIe(3, pack))
+        assertEquals(4, msgs.size)
+        val sys = msgs[2] as eud.core.detect.RemoteId.SystemMsg
+        assertEquals(40.0, sys.operator!!.lat, 1e-6); assertEquals(1600.0, sys.operatorAltM)
+        assertEquals("OP1", (msgs[3] as eud.core.detect.RemoteId.OperatorId).id)
+        // BLE wrapper
+        assertEquals(1, eud.core.detect.RemoteId.decodeBle(eud.core.detect.RemoteId.bleServiceData(0, loc)).size)
+        assertTrue(eud.core.detect.RemoteId.decodeBle(byteArrayOf(1, 2, 3)).isEmpty())
+    }
+
+    @Test fun demoSkyProducesDroneTrackerAndAlerts() {
+        val now = 1_765_000_000_000L
+        val sky = DemoSky(here, kotlin.random.Random(2))
+        val mon = eud.core.detect.DetectionMonitor()
+        val events = ArrayList<eud.core.detect.ActivityEvent>()
+        for ((o, pos) in sky.history(now)) events += mon.observe(o, pos)
+        for (i in 0 until 8) for (o in sky.tick(now + i * 5_000L)) events += mon.observe(o, here)
+        val snap = mon.snapshot(now + 40_000)
+        val drone = snap.drones.single()
+        assertEquals("1581F5FJD239C00DW22E", drone.uasId)
+        assertEquals(eud.core.detect.RemoteId.UaType.MULTIROTOR, drone.uaType)
+        assertNotNull(drone.point); assertNotNull(drone.operator)
+        assertEquals("FA3XYZ12345", drone.operatorId)
+        assertEquals(90.0, drone.heightM)
+        assertTrue(Geo.distanceM(here, drone.point!!) in 200.0..1300.0)
+        assertTrue(events.any { it.kind == eud.core.detect.ActivityEvent.Kind.DRONE_NEW })
+        assertEquals(1, events.count { it.kind == eud.core.detect.ActivityEvent.Kind.TRACKER_FOLLOWING })
+        assertEquals("Apple Find My tag (AirTag or similar)", snap.followers.single().label)
+        assertTrue(snap.emitters.count { it.kind == eud.core.detect.EmitterKind.WIFI } >= 3)
+        // goes quiet -> lost
+        assertTrue(mon.expire(now + 200_000).any { it.kind == eud.core.detect.ActivityEvent.Kind.DRONE_LOST })
+    }
+
+    @Test fun droneSightingOverMesh() {
+        val m = EudMessage.DroneSighting("1581F5FJD239C00DW22E", 2, GeoPoint(40.3, -105.6, 3000.0), 90.0, 9.5, 135.0, GeoPoint(40.29, -105.61), 1_765_000_000)
+        val b = EudCodec.encode(m)
+        assertTrue(b.size < 80, "${b.size} bytes")
+        val back = EudCodec.decode(b) as EudMessage.DroneSighting
+        assertEquals(m.uasId, back.uasId); assertEquals(m.heightM, back.heightM); assertEquals(m.point!!.lat, back.point!!.lat, 1e-6)
+        val r = TeamState(myNodeNum = 1).onEud(2, m, 0)
+        assertIs<TeamState.Effect.DroneReported>(r.effects.single())
     }
 }

@@ -35,6 +35,18 @@ EUD messages are a 2-byte header (magic `0xE7`, version) plus a protobuf envelop
 A full position report is about 30 bytes, well under LoRa's ~230 byte limit, so it uses
 little airtime. New fields can be added later without breaking older app versions.
 
+## Drone and emitter detection (receive-only)
+
+`core/detect` decodes drone Remote ID (ASTM F3411, required on most US drones since 2024)
+from Bluetooth LE service data (UUID 0xFFFA) and Wi-Fi beacon vendor elements (OUI FA:0B:BC),
+following the opendroneid-core-c layout. `DetectionMonitor` tracks drones, tracking tags
+(Apple Find My, Samsung SmartTag, Tile) and general Bluetooth/Wi-Fi activity, and flags a tag
+that stays with you for 10+ minutes while you move 300+ m. Drones heard locally are shared
+over the mesh as `DroneSighting` messages (about 50 bytes, at most once a minute per drone).
+
+What a phone can't see: drones without Remote ID, drone control/video links, radios, and
+anything outside 2.4/5 GHz Bluetooth/Wi-Fi. That needs an SDR (planned, see parts list).
+
 ## State
 
 All radio input flows through `TeamState.reduce()` in `core`, a pure function that returns

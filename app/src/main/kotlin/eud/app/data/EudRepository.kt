@@ -6,7 +6,14 @@ import android.os.BatteryManager
 import eud.app.radio.LinkState
 import eud.app.radio.MeshtasticBle
 import eud.app.service.Notifier
+import eud.app.detect.RfScanner
+import eud.core.demo.DemoSky
 import eud.core.demo.DemoTeam
+import eud.core.detect.ActivityEvent
+import eud.core.detect.DetectionMonitor
+import eud.core.detect.DetectionSnapshot
+import eud.core.detect.RawObservation
+import eud.core.detect.RemoteId
 import eud.core.io.GpxKml
 import eud.core.io.ImportResult
 import eud.core.mesh.MeshCodec
@@ -33,6 +40,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -70,6 +78,60 @@ class EudRepository(private val context: Context) {
     val sosActive: StateFlow<Boolean> = _sosActive.asStateFlow()
     private var sosJob: Job? = null
 
+    // ---------------- Drone / emitter detection ----------------
+    private val monitor = DetectionMonitor()
+    private val monitorLock = Mutex()
+    private val _detect = MutableStateFlow(DetectionSnapshot())
+    val detection: StateFlow<DetectionSnapshot> = _detect.asStateFlow()
+    private var scanJob: Job? = null
+    private val lastShared = HashMap<String, Long>()
+
+    /** Starts passive scanning (called by the service once permissions are granted). */
+    fun startDetection(scanner: RfScanner) {
+        if (scanJob?.isActive == true) return
+        scanJob = scope.launch {
+            launch {
+                merge(scanner.ble(), scanner.wifi()).collect { if (settings.value.detectEnabled) observe(it) }
+            }
+            while (isActive) {
+                delay(5_000)
+                val ev = monitorLock.withLock { monitor.expire(System.currentTimeMillis()) }
+                handleDetectEvents(ev)
+                publishDetection()
+            }
+        }
+    }
+
+    private suspend fun observe(o: RawObservation) {
+        val ev = monitorLock.withLock { monitor.observe(o, myPoint()) }
+        handleDetectEvents(ev)
+        if (o.serviceData.containsKey(RemoteId.BLE_SERVICE_UUID) || o.vendorIes.isNotEmpty()) maybeShareDrones()
+    }
+
+    private suspend fun publishDetection() {
+        _detect.value = monitorLock.withLock { monitor.snapshot(System.currentTimeMillis()) }
+    }
+
+    private suspend fun handleDetectEvents(ev: List<ActivityEvent>) {
+        for (e in ev) when (e.kind) {
+            ActivityEvent.Kind.DRONE_NEW, ActivityEvent.Kind.DRONE_TEAM, ActivityEvent.Kind.TRACKER_FOLLOWING -> notifier.detection(e)
+            else -> Unit
+        }
+        if (ev.isNotEmpty()) publishDetection()
+    }
+
+    /** Shares each drone this phone hears with the team, at most once a minute per drone. */
+    private suspend fun maybeShareDrones() {
+        if (!settings.value.shareDrones) return
+        val now = System.currentTimeMillis()
+        val mine = monitorLock.withLock { monitor.snapshot(now).drones.filter { it.reportedBy == null && it.point != null && it.uasId != "Unknown ID" } }
+        for (d in mine) {
+            if (now - (lastShared[d.key] ?: 0) < 60_000) continue
+            lastShared[d.key] = now
+            sendEud(EudMessage.DroneSighting(d.uasId, d.uaType.ordinal, d.point, d.heightM, d.speedMps, d.directionDeg, d.operator, now / 1000))
+        }
+    }
+
     /** Navigation target picked on the Team/Map screens, shown on the compass. */
     val navTarget = MutableStateFlow<Pair<String, GeoPoint>?>(null)
 
@@ -106,6 +168,16 @@ class EudRepository(private val context: Context) {
                 val d = DemoTeam(here)
                 demoTeam = d
                 for (e in d.connect(System.currentTimeMillis())) { onRadioEvent(e); delay(150) }
+                val sky = DemoSky(here)
+                for ((o, pos) in sky.history(System.currentTimeMillis())) handleDetectEvents(monitorLock.withLock { monitor.observe(o, pos) })
+                launch {
+                    delay(4_000)
+                    while (isActive) {
+                        for (o in sky.tick(System.currentTimeMillis())) observe(o)
+                        publishDetection()
+                        delay(5_000)
+                    }
+                }
                 while (isActive) {
                     delay(15_000)
                     if (fakeLocationActive) fakeLocation(myPoint()!!)
@@ -130,6 +202,7 @@ class EudRepository(private val context: Context) {
                     }
                 }
             }
+            scope.launch { monitorLock.withLock { monitor.reset() }; publishDetection() }
             settings.value.radioAddress?.let { radio.connect(it) }
         }
     }
@@ -176,6 +249,14 @@ class EudRepository(private val context: Context) {
         for (e in result.effects) when (e) {
             is TeamState.Effect.SosReceived -> notifier.sos(e.alert)
             is TeamState.Effect.ChatReceived -> notifier.chat(e.msg)
+            is TeamState.Effect.DroneReported -> {
+                val m = e.sighting
+                val ev = monitorLock.withLock {
+                    monitor.teamReport(m.uasId, RemoteId.UaType.of(m.uaType), m.point, m.heightM, m.speedMps, m.directionDeg, m.operator,
+                        System.currentTimeMillis(), e.by)
+                }
+                handleDetectEvents(ev)
+            }
             TeamState.Effect.SyncRequested -> scope.launch {
                 delay(Random.nextLong(1_000, 8_000)) // spread replies out to avoid collisions on air
                 sendPli()

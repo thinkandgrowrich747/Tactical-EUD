@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -46,6 +47,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
     MAP("Map", Icons.Filled.Map),
     TEAM("Team", Icons.Filled.Groups),
     CHAT("Chat", Icons.Filled.Chat),
+    DETECT("Detect", Icons.Filled.Radar),
     TOOLS("Tools", Icons.Filled.Explore),
     SETUP("Setup", Icons.Filled.Settings),
 }
@@ -61,7 +63,7 @@ class MainActivity : ComponentActivity() {
         add(Manifest.permission.ACCESS_FINE_LOCATION)
         add(Manifest.permission.ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 31) { add(Manifest.permission.BLUETOOTH_SCAN); add(Manifest.permission.BLUETOOTH_CONNECT) }
-        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= 33) { add(Manifest.permission.POST_NOTIFICATIONS); add(Manifest.permission.NEARBY_WIFI_DEVICES) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,7 +90,7 @@ fun App(repo: EudRepository) {
             NavigationBar {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(selected = tab == t, onClick = { tab = t },
-                        icon = { Icon(t.icon, contentDescription = t.label) }, label = { Text(t.label) })
+                        icon = { Icon(t.icon, contentDescription = t.label) }, label = { Text(t.label, maxLines = 1) }, alwaysShowLabel = true)
                 }
             }
         },
@@ -112,6 +114,7 @@ fun App(repo: EudRepository) {
                     Tab.MAP -> MapScreen(repo)
                     Tab.TEAM -> TeamScreen(repo, onNavigate = { tab = Tab.TOOLS })
                     Tab.CHAT -> ChatScreen(repo)
+                    Tab.DETECT -> DetectScreen(repo, onShowMap = { tab = Tab.MAP })
                     Tab.TOOLS -> ToolsScreen(repo)
                     Tab.SETUP -> SetupScreen(repo)
                 }

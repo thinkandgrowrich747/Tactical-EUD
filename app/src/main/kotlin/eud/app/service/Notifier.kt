@@ -24,6 +24,7 @@ class Notifier(private val context: Context) {
         const val CH_STATUS = "status"
         const val CH_SOS = "sos"
         const val CH_CHAT = "chat"
+        const val CH_DETECT = "detect"
         const val ID_SERVICE = 1
     }
 
@@ -31,6 +32,9 @@ class Notifier(private val context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_STATUS, "Radio link", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_CHAT, "Team chat", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH_DETECT, "Drone and tracker alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+            enableVibration(true); vibrationPattern = longArrayOf(0, 300, 200, 300)
+        })
         nm.createNotificationChannel(NotificationChannel(CH_SOS, "SOS alerts", NotificationManager.IMPORTANCE_HIGH).apply {
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 800, 300, 800, 300, 800)
@@ -67,6 +71,27 @@ class Notifier(private val context: Context) {
                 .setContentText(a.note.ifBlank { "Open the map to see their location" })
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setContentIntent(openApp())
+                .setAutoCancel(true)
+                .build())
+    }
+
+    private var detectId = 3000
+
+    @android.annotation.SuppressLint("MissingPermission")
+    fun detection(e: eud.core.detect.ActivityEvent) {
+        if (!canPost()) return
+        val title = when (e.kind) {
+            eud.core.detect.ActivityEvent.Kind.TRACKER_FOLLOWING -> "Possible tracker following you"
+            eud.core.detect.ActivityEvent.Kind.DRONE_TEAM -> "Teammate spotted a drone"
+            else -> "Drone detected"
+        }
+        NotificationManagerCompat.from(context).notify(detectId++,
+            NotificationCompat.Builder(context, CH_DETECT)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(e.text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(e.text))
                 .setContentIntent(openApp())
                 .setAutoCancel(true)
                 .build())

@@ -59,6 +59,10 @@ class EudService : LifecycleService() {
         if (has(Manifest.permission.ACCESS_FINE_LOCATION)) {
             lifecycleScope.launch { LocationTracker(this@EudService).updates().collect { repo.updateLocation(it) } }
         }
+        // Passive drone / emitter detection (Bluetooth + Wi-Fi listening).
+        if (has(Manifest.permission.ACCESS_FINE_LOCATION) && (Build.VERSION.SDK_INT < 31 || has(Manifest.permission.BLUETOOTH_SCAN))) {
+            repo.startDetection(eud.app.detect.RfScanner(this))
+        }
         // (Re)connect whenever the chosen radio changes.
         lifecycleScope.launch {
             repo.settings.flow.map { it.radioAddress }.distinctUntilChanged().collect { addr ->

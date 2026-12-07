@@ -35,6 +35,7 @@ data class TeamState(
         data class SosReceived(val alert: SosAlert) : Effect
         data class ChatReceived(val msg: ChatMessage) : Effect
         data object SyncRequested : Effect
+        data class DroneReported(val by: String, val sighting: EudMessage.DroneSighting) : Effect
     }
 
     data class Result(val state: TeamState, val effects: List<Effect> = emptyList())
@@ -125,6 +126,8 @@ data class TeamState(
         }
         is EudMessage.SosCancel -> Result(copy(members = touch(from, nowMs) { it.copy(sos = null) }))
         EudMessage.SyncRequest -> Result(this, if (from != myNodeNum) listOf(Effect.SyncRequested) else emptyList())
+        is EudMessage.DroneSighting -> Result(copy(members = touch(from, nowMs)),
+            if (from != myNodeNum) listOf(Effect.DroneReported(nameFor(from), m)) else emptyList())
     }
 
     fun addOutgoingChat(msg: ChatMessage) = copy(chat = (chat + msg).takeLast(MAX_CHAT))

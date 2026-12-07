@@ -30,6 +30,10 @@ data class EudSettings(
     val mapFile: String? = null,
     /** Red-on-black UI to keep night vision. */
     val nightRed: Boolean = false,
+    /** Passive drone / emitter detection. */
+    val detectEnabled: Boolean = true,
+    /** Send drones this phone detects to the team over the radio. */
+    val shareDrones: Boolean = true,
 )
 
 class SettingsStore(context: Context) {
@@ -50,6 +54,8 @@ class SettingsStore(context: Context) {
         basemap = runCatching { Basemap.valueOf(prefs.getString("basemap", null)!!) }.getOrDefault(Basemap.USGS_TOPO),
         mapFile = prefs.getString("mapFile", null),
         nightRed = prefs.getBoolean("nightRed", false),
+        detectEnabled = prefs.getBoolean("detectEnabled", true),
+        shareDrones = prefs.getBoolean("shareDrones", true),
     )
 
     fun update(f: (EudSettings) -> EudSettings) {
@@ -66,6 +72,8 @@ class SettingsStore(context: Context) {
             .putString("basemap", s.basemap.name)
             .putString("mapFile", s.mapFile)
             .putBoolean("nightRed", s.nightRed)
+            .putBoolean("detectEnabled", s.detectEnabled)
+            .putBoolean("shareDrones", s.shareDrones)
             .apply()
         _flow.value = s
     }

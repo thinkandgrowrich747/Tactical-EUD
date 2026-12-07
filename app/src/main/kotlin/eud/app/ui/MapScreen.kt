@@ -72,6 +72,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
 private sealed interface Selection {
     data class Wpt(val id: String) : Selection
     data class Member(val node: Long) : Selection
+    data class DroneSel(val key: String) : Selection
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -85,6 +86,7 @@ fun MapScreen(repo: EudRepository) {
     val myLoc by repo.myLocation.collectAsStateWithLifecycle()
     val sosActive by repo.sosActive.collectAsStateWithLifecycle()
     val navTarget by repo.navTarget.collectAsStateWithLifecycle()
+    val detection by repo.detection.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -127,8 +129,9 @@ fun MapScreen(repo: EudRepository) {
             m.addOnMapClickListener { ll ->
                 val pt: PointF = m.projection.toScreenLocation(ll)
                 val box = android.graphics.RectF(pt.x - 24, pt.y - 24, pt.x + 24, pt.y + 24)
-                val f = m.queryRenderedFeatures(box, MapStyle.LAYER_WPT, MapStyle.LAYER_TEAM).firstOrNull()
+                val f = m.queryRenderedFeatures(box, MapStyle.LAYER_DRONES, MapStyle.LAYER_WPT, MapStyle.LAYER_TEAM).firstOrNull()
                 selection = when (f?.getStringProperty("kind")) {
+                    "drone" -> Selection.DroneSel(f.getStringProperty("id"))
                     "wpt" -> Selection.Wpt(f.getStringProperty("id"))
                     "team" -> Selection.Member(f.getNumberProperty("node").toLong())
                     else -> null
@@ -159,6 +162,13 @@ fun MapScreen(repo: EudRepository) {
         m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(t.second.lat, t.second.lon), 15.0))
     }
     // Push data into the map layers.
+    LaunchedEffect(style, detection) {
+        val s = style ?: return@LaunchedEffect
+        val (pts, lines, icons) = MapStyle.droneFeatures(detection.drones)
+        for (i in icons) if (s.getImage(i.id) == null) s.addImage(i.id, MarkerArt.bitmap(i.label, i.color, i.shape, density))
+        s.getSourceAs<GeoJsonSource>(MapStyle.SRC_DRONES)?.setGeoJson(pts)
+        s.getSourceAs<GeoJsonSource>(MapStyle.SRC_DRONE_LINES)?.setGeoJson(lines)
+    }
     LaunchedEffect(style, team, tracks, myLoc, sosActive) {
         val s = style ?: return@LaunchedEffect
         fun push(src: String, data: Pair<String, List<MapStyle.Icon>>) {
@@ -308,6 +318,9 @@ fun MapScreen(repo: EudRepository) {
     selection?.let { sel ->
         val (title, point, detail) = when (sel) {
             is Selection.Wpt -> team.waypoints[sel.id]?.let { w -> Triple(w.name, w.point, "${w.type.label} · by ${w.createdBy} · ${clockMs(w.timeMs)}" + if (w.note.isNotBlank()) "\n${w.note}" else "") }
+            is Selection.DroneSel -> detection.drones.firstOrNull { it.key == sel.key }?.let { d ->
+                Triple("${d.uaType.label} ${d.uasId}", d.point, droneDetail(d, me, settings))
+            }
             is Selection.Member -> team.members[sel.node]?.let { m -> Triple(m.callsign, m.position, "Position ${timeAgo(m.positionTimeMs)}" + (m.batteryPct?.let { " · battery $it%" } ?: "")) }
         } ?: Triple("Gone", null, "")
         AlertDialog(

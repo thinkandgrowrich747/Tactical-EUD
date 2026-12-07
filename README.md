@@ -22,6 +22,10 @@ Built for emergency prep, hiking and hunting.
   CalTopo or Google Earth.
 - **Tools**: compass with a pointer to any teammate or waypoint (true north), position in
   lat/lon, DMS and MGRS, sunrise/sunset and legal shooting light.
+- **Drone and signal monitor** (listen-only): picks up drone Remote ID broadcasts (drone
+  position, height, speed and the pilot's location) over Bluetooth and Wi-Fi, shares sightings
+  with the team over the mesh, warns when an AirTag/SmartTag/Tile seems to be following you,
+  and shows how busy the airwaves around you are.
 - **Night mode**: red-on-black UI to keep your night vision.
 - Works on de-Googled phones (no Google Play Services needed).
 
