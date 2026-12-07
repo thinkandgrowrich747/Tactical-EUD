@@ -22,6 +22,15 @@ Built for emergency prep, hiking and hunting.
   CalTopo or Google Earth.
 - **Tools**: compass with a pointer to any teammate or waypoint (true north), position in
   lat/lon, DMS and MGRS, sunrise/sunset and legal shooting light.
+- **Drone and signal monitor** (listen-only): picks up drone Remote ID broadcasts (drone
+  position, height, speed and the pilot's location) over Bluetooth and Wi-Fi, shares sightings
+  with the team over the mesh, warns when an AirTag/SmartTag/Tile seems to be following you,
+  and shows how busy the airwaves around you are.
+- **Aircraft** (with an ADS-B receiver box such as a Stratux on the phone's Wi-Fi): planes and
+  helicopters on the map with altitude above you, and an alert for low aircraft nearby.
+- **Ballistics calculator** (Tools → Ballistics): rifle/load profiles (G1/G7), holdover and
+  wind hold in MOA/MIL, velocity, energy and a range card. Uses the phone's barometer, GPS
+  altitude and the distance/angle to a map target. Fully offline.
 - **Night mode**: red-on-black UI to keep your night vision.
 - Works on de-Googled phones (no Google Play Services needed).
 
@@ -49,6 +58,8 @@ APK on each phone (allow "install unknown apps" for your browser or file manager
 | `app/` | The Android app: Bluetooth radio link, GPS, foreground service, map and screens. |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and the path to an ATAK plugin.
+
+**No radios yet?** [docs/DEMO.md](docs/DEMO.md) shows how to run it on a PC with a simulated team.
 
 ## Building locally
 
