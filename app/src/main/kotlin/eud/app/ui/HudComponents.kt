@@ -1,6 +1,7 @@
 package eud.app.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import android.os.BatteryManager
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -34,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -145,13 +147,35 @@ fun StatusBar(repo: EudRepository) {
     val green = MaterialTheme.colorScheme.primary
     val amber = MaterialTheme.colorScheme.secondary
     val red = MaterialTheme.colorScheme.error
-    val gpsOk = loc != null && now - (loc?.time ?: 0) < 60_000
+    // Updates arrive every ~5 s while GPS works, even standing still; 2 min of silence means the fix is lost.
+    val gpsOk = loc != null && now - (loc?.time ?: 0) < 120_000
     val threats = det.drones.size + det.aircraft.count { it.low } + det.followers.size
     val me = loc?.let { GeoPoint(it.latitude, it.longitude) }
 
+    val wide = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val gps = if (gpsOk) (loc?.takeIf { it.hasAccuracy() }?.let { "±${it.accuracy.toInt()}m" } ?: "FIX") else "NO FIX"
+    val mesh = when (link) { is LinkState.Connected -> "UP"; is LinkState.Connecting, LinkState.Configuring -> "SYNC"; else -> "DOWN" }
+    val meshOk = link is LinkState.Connected
+    val grid = me?.let { runCatching { Mgrs.toMgrs(me) }.getOrNull() }
+    val clockText = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
         .drawBehind { drawLine(green.copy(alpha = 0.4f), Offset(0f, size.height - 1), Offset(size.width, size.height - 1), 1.dp.toPx()) }
-        .padding(horizontal = 10.dp, vertical = 5.dp)) {
+        .padding(horizontal = 10.dp, vertical = if (wide) 3.dp else 5.dp)) {
+        if (wide) {
+            // Landscape: everything on one line to save map space.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(repo.callsign.uppercase() + if (demo) " ·DEMO" else "", color = green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                StatusItem("GPS", gps, gpsOk, green)
+                StatusItem("MESH", mesh, meshOk, if (meshOk) green else amber)
+                StatusItem("TEAM", "${team.team.size}", team.team.isNotEmpty(), green)
+                StatusItem("THREAT", "$threats", threats > 0, if (threats > 0) red else green)
+                grid?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+                Spacer(Modifier.weight(1f))
+                Text("BAT $battery%", fontSize = 11.sp, color = if (battery in 0..20) red else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text(clockText, color = green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+            }
+        } else {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(repo.callsign.uppercase(), color = green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
             if (demo) Text("  DEMO", color = amber, fontSize = 10.sp, style = MaterialTheme.typography.labelSmall)
@@ -159,21 +183,19 @@ fun StatusBar(repo: EudRepository) {
             Text("BAT $battery%", fontSize = 11.sp, color = if (battery in 0..20) red else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall)
             Spacer(Modifier.width(10.dp))
-            Text(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")), color = green, fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelLarge)
+            Text(clockText, color = green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.height(3.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            StatusItem("GPS", if (gpsOk) (loc?.takeIf { it.hasAccuracy() }?.let { "±${it.accuracy.toInt()}m" } ?: "FIX") else "NO FIX", gpsOk, green)
-            StatusItem("MESH", when (link) {
-                is LinkState.Connected -> "UP"; is LinkState.Connecting, LinkState.Configuring -> "SYNC"; else -> "DOWN"
-            }, link is LinkState.Connected, if (link is LinkState.Connected) green else amber)
+            StatusItem("GPS", gps, gpsOk, green)
+            StatusItem("MESH", mesh, meshOk, if (meshOk) green else amber)
             StatusItem("TEAM", "${team.team.size}", team.team.isNotEmpty(), green)
             StatusItem("THREAT", "$threats", threats > 0, if (threats > 0) red else green)
         }
-        if (me != null) {
-            Text(runCatching { Mgrs.toMgrs(me) }.getOrDefault(""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        grid?.let {
+            Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 2.dp))
+        }
         }
     }
 }

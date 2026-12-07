@@ -18,7 +18,7 @@ class LocationTracker(private val context: Context) {
     private val lm = context.getSystemService(LocationManager::class.java)
 
     @SuppressLint("MissingPermission") // caller checks ACCESS_FINE_LOCATION
-    fun updates(minTimeMs: Long = 5_000, minDistanceM: Float = 5f): Flow<Location> = callbackFlow {
+    fun updates(minTimeMs: Long = 5_000, minDistanceM: Float = 0f): Flow<Location> = callbackFlow {
         val listener = LocationListener { trySend(it) }
         val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
             .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }

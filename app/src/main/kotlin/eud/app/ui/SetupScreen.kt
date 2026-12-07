@@ -110,7 +110,7 @@ fun SetupScreen(repo: EudRepository) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Setup", style = MaterialTheme.typography.headlineSmall)
+        Text("// SETUP", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
 
         val demo by repo.demoMode.collectAsStateWithLifecycle()
         Section("Demo mode")

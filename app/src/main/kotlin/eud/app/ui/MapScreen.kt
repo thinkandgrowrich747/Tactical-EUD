@@ -122,6 +122,12 @@ fun MapScreen(repo: EudRepository) {
             m.uiSettings.isRotateGesturesEnabled = true
             m.uiSettings.isCompassEnabled = true
             m.uiSettings.isAttributionEnabled = true
+            // Keep the map credits clear of the SOS button: tuck them bottom-right above the basemap tag.
+            val dp = mapView.resources.displayMetrics.density
+            m.uiSettings.logoGravity = android.view.Gravity.BOTTOM or android.view.Gravity.END
+            m.uiSettings.setLogoMargins(0, 0, (36 * dp).toInt(), (34 * dp).toInt())
+            m.uiSettings.attributionGravity = android.view.Gravity.BOTTOM or android.view.Gravity.END
+            m.uiSettings.setAttributionMargins(0, 0, (10 * dp).toInt(), (34 * dp).toInt())
             m.cameraPosition = CameraPosition.Builder().target(LatLng(39.5, -98.35)).zoom(3.5).build()
             m.addOnCameraIdleListener { m.cameraPosition.target?.let { center = GeoPoint(it.latitude, it.longitude) } }
             m.addOnCameraMoveListener { m.cameraPosition.target?.let { center = GeoPoint(it.latitude, it.longitude) } }
