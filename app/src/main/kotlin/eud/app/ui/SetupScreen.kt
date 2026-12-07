@@ -122,8 +122,8 @@ fun SetupScreen(repo: EudRepository) {
             "so you can try the map, chat and SOS on a PC emulator or a phone without radios. Turning it off removes them.",
             style = MaterialTheme.typography.bodySmall)
         if (demo) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { repo.demoCharlieSos(true) }) { Text("Charlie sends SOS") }
-            OutlinedButton(onClick = { repo.demoCharlieSos(false) }) { Text("Charlie cancels") }
+            OutlinedButton(onClick = { repo.demoCharlieSos(true) }) { Text("SOS: CHARLIE", maxLines = 1) }
+            OutlinedButton(onClick = { repo.demoCharlieSos(false) }) { Text("CANCEL", maxLines = 1) }
         }
 
         Section("Callsign")
@@ -135,7 +135,7 @@ fun SetupScreen(repo: EudRepository) {
 
         Section("Radio")
         Text(when (link) {
-            is LinkState.Connected -> "Connected to ${settings.radioName ?: settings.radioAddress}"
+            is LinkState.Connected -> if (repo.demoMode.value) "Connected to demo radio (pretend team)" else "Connected to ${settings.radioName ?: settings.radioAddress ?: "radio"}"
             is LinkState.Connecting -> "Connecting to ${settings.radioName ?: settings.radioAddress} (try ${(link as LinkState.Connecting).attempt})…"
             LinkState.Configuring -> "Syncing with radio…"
             is LinkState.Failed -> (link as LinkState.Failed).reason

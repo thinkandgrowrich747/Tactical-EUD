@@ -203,7 +203,7 @@ fun BallisticsScreen(repo: EudRepository) {
         // ---- Range card ----
         HudHeader("Range card", trailing = "CURRENT CONDITIONS")
         Column(Modifier.horizontalScroll(rememberScrollState())) {
-            val hdr = if (metric) listOf("m", "MOA", "MIL", "Wind MIL", "m/s", "J") else listOf("yd", "MOA", "MIL", "Wind MOA", "fps", "ft-lb")
+            val hdr = if (metric) listOf("m", "MOA", "MIL", "W.MIL", "m/s", "J") else listOf("yd", "MOA", "MIL", "W.MOA", "fps", "ft-lb")
             CardRow(hdr, bold = true)
             for (s in card) {
                 val r = if (metric) (s.rangeYd / 1.09361).roundToInt() else s.rangeYd.roundToInt()
@@ -246,7 +246,7 @@ private fun windHint(clock: Float): String = when (clock.roundToInt() % 12) {
 private fun CardRow(cells: List<String>, bold: Boolean = false, dim: Boolean = false) {
     Row {
         cells.forEachIndexed { i, c ->
-            Text(c, Modifier.width(if (i == 0) 52.dp else 70.dp), fontFamily = FontFamily.Monospace,
+            Text(c, Modifier.width(if (i == 0) 52.dp else 70.dp).padding(end = 6.dp), maxLines = 1, fontFamily = FontFamily.Monospace,
                 fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
                 color = if (dim) Color.Gray else MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
         }

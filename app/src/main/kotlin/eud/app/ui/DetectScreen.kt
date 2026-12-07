@@ -74,9 +74,9 @@ fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         item {
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).padding(end = 10.dp)) {
                     Text("// RF + AIR MONITOR", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                    Text("PASSIVE // LISTEN-ONLY // NOTHING TRANSMITTED", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("PASSIVE · LISTEN-ONLY · NOTHING SENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(settings.detectEnabled, { v -> repo.settings.update { it.copy(detectEnabled = v) } })
             }
