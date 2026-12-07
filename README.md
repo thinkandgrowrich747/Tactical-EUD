@@ -28,6 +28,9 @@ Built for emergency prep, hiking and hunting.
   and shows how busy the airwaves around you are.
 - **Aircraft** (with an ADS-B receiver box such as a Stratux on the phone's Wi-Fi): planes and
   helicopters on the map with altitude above you, and an alert for low aircraft nearby.
+- **Ballistics calculator** (Tools → Ballistics): rifle/load profiles (G1/G7), holdover and
+  wind hold in MOA/MIL, velocity, energy and a range card. Uses the phone's barometer, GPS
+  altitude and the distance/angle to a map target. Fully offline.
 - **Night mode**: red-on-black UI to keep your night vision.
 - Works on de-Googled phones (no Google Play Services needed).
 

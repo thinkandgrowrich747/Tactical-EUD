@@ -60,6 +60,7 @@ import kotlin.random.Random
 class EudRepository(private val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings = SettingsStore(context)
+    val rifles = RifleStore(context)
     val radio = MeshtasticBle(context, scope)
     private val persistence = Persistence(context.filesDir)
     private val notifier = Notifier(context)

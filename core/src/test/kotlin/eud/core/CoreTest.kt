@@ -381,3 +381,53 @@ class AdsbTest {
         assertTrue(mon.snapshot(now + 60_000).adsbConnected.not())
     }
 }
+
+class BallisticsTest {
+    private val b = eud.core.ballistics.Ballistics
+    private val r308 = eud.core.ballistics.RifleProfile.EXAMPLES.first { it.id == "ex-308" }
+
+    @Test fun zeroedAtZeroRange() {
+        val s = b.solve(r308, eud.core.ballistics.Conditions(), listOf(100.0)).single()
+        assertEquals(0.0, s.dropIn, 0.05)
+    }
+
+    @Test fun vacuumMatchesPhysics() {
+        // Absurdly high BC = no drag. Flat fire, zero at 1 yd with 0 sight height: drop = g t²/2.
+        val p = r308.copy(bc = 1e9, zeroRangeYd = 1.0, sightHeightIn = 0.0, twistIn = null)
+        val s = b.solve(p, eud.core.ballistics.Conditions(), listOf(500.0)).single()
+        val t = 1500.0 / 2600.0
+        assertEquals(t, s.timeS, 0.002)
+        assertEquals(-0.5 * 32.174 * t * t * 12, s.dropIn, 1.5)
+        assertEquals(2600.0, s.velocityFps, 1.0)
+    }
+
+    @Test fun matchesHornadyPublishedData() {
+        // Hornady's published numbers for 6.5 Creedmoor 143 gr ELD-X @ 2700 fps (100 yd zero, 1.5" sight):
+        // velocity 2557 / 2284 / 2028 fps at 100 / 300 / 500 yd, drop about -55 in at 500 yd.
+        val p = eud.core.ballistics.RifleProfile.EXAMPLES.first { it.id == "ex-65cm" }.copy(twistIn = null)
+        val s = b.solve(p, eud.core.ballistics.Conditions(), listOf(100.0, 300.0, 500.0)).associateBy { it.rangeYd.toInt() }
+        assertEquals(2557.0, s.getValue(100).velocityFps, 15.0)
+        assertEquals(2284.0, s.getValue(300).velocityFps, 15.0)
+        assertEquals(2028.0, s.getValue(500).velocityFps, 15.0)
+        assertEquals(-55.1, s.getValue(500).dropIn, 2.5)
+    }
+
+    @Test fun windDrift() {
+        // 10 mph full-value wind from the right pushes the bullet left, so you hold right (+).
+        val c = eud.core.ballistics.Conditions(windMph = 10.0, windClock = 3.0)
+        val k = b.solve(r308.copy(twistIn = null), c, listOf(1000.0)).single()
+        assertTrue(k.driftIn < 0, "drift ${k.driftIn}")
+        assertTrue(k.windageMoa in 8.0..13.0, "wind ${k.windageMoa}")
+        val head = b.solve(r308.copy(twistIn = null), c.copy(windClock = 12.0), listOf(1000.0)).single()
+        assertEquals(0.0, head.driftIn, 0.5)
+    }
+
+    @Test fun thinAirAndAnglesShootFlatter() {
+        val sea = b.solve(r308, eud.core.ballistics.Conditions(), listOf(600.0)).single()
+        val high = b.solve(r308, eud.core.ballistics.Conditions(stationPressureInHg = eud.core.ballistics.Conditions.pressureAtAltitudeInHg(9000.0)), listOf(600.0)).single()
+        val steep = b.solve(r308, eud.core.ballistics.Conditions(shotAngleDeg = -30.0), listOf(600.0)).single()
+        assertTrue(high.elevationMoa < sea.elevationMoa)
+        assertTrue(steep.elevationMoa < sea.elevationMoa)
+        assertTrue(b.stability(r308, eud.core.ballistics.Conditions())!! in 1.3..2.5)
+    }
+}

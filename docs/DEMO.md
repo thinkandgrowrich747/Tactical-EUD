@@ -40,6 +40,8 @@ pretend teammates so you can see the map, team list, chat and SOS working.
      low nearby (red, with a "low aircraft" alert) and an airliner at 36,000 ft, as if an
      ADS-B receiver box were connected.
    - **Tools**: compass pointer to your target, MGRS, legal shooting light.
+   - **Tools → Ballistics**: pick an example rifle (e.g. 6.5 Creedmoor), type a range or tap
+     "Use distance to ..." after choosing a target, set the wind, and read the hold and range card.
    - **Setup → Night mode** for the red UI.
 
 Turning demo mode off removes the pretend team. The compass needs a real phone's sensors.

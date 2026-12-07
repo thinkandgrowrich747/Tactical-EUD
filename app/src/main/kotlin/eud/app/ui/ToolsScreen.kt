@@ -78,6 +78,19 @@ private fun rememberHeading(): Float {
 
 @Composable
 fun ToolsScreen(repo: EudRepository) {
+    var page by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        androidx.compose.material3.TabRow(selectedTabIndex = page) {
+            listOf("Compass & sun", "Ballistics").forEachIndexed { i, t ->
+                androidx.compose.material3.Tab(selected = page == i, onClick = { page = i }, text = { Text(t) })
+            }
+        }
+        if (page == 0) CompassAndSun(repo) else BallisticsScreen(repo)
+    }
+}
+
+@Composable
+private fun CompassAndSun(repo: EudRepository) {
     val settings by repo.settings.flow.collectAsStateWithLifecycle()
     val myLoc by repo.myLocation.collectAsStateWithLifecycle()
     val target by repo.navTarget.collectAsStateWithLifecycle()
