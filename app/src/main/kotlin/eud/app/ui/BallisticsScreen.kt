@@ -55,6 +55,16 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** Calculator inputs live for the whole app session, so switching tabs (e.g. to pick a target) keeps them. */
+private object Inputs {
+    val range = mutableStateOf("300")
+    val angle = mutableStateOf("0")
+    val wind = mutableStateOf("5")
+    val windClock = mutableStateOf(3f)
+    val temp = mutableStateOf("59")
+    val humid = mutableStateOf("50")
+}
+
 /** Live station pressure from the phone's barometer (hPa), or null if it has none. */
 @Composable
 private fun rememberBarometerHpa(): Float? {
@@ -87,12 +97,12 @@ fun BallisticsScreen(repo: EudRepository) {
     val metric = settings.units == Units.METRIC
     val baro = rememberBarometerHpa()
 
-    var rangeText by remember { mutableStateOf(if (metric) "300" else "300") }
-    var angleText by remember { mutableStateOf("0") }
-    var windText by remember { mutableStateOf("5") }
-    var windClock by remember { mutableStateOf(3f) }
-    var tempText by remember { mutableStateOf("59") }
-    var humidText by remember { mutableStateOf("50") }
+    var rangeText by Inputs.range
+    var angleText by Inputs.angle
+    var windText by Inputs.wind
+    var windClock by Inputs.windClock
+    var tempText by Inputs.temp
+    var humidText by Inputs.humid
     var editing by remember { mutableStateOf<RifleProfile?>(null) }
     var picking by remember { mutableStateOf(false) }
 
