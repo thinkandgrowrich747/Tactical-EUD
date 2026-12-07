@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -61,10 +60,8 @@ import java.io.File
 
 @Composable
 private fun Section(title: String) {
-    Spacer(Modifier.height(16.dp))
-    HorizontalDivider()
-    Spacer(Modifier.height(8.dp))
-    Text(title, style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(6.dp))
+    HudHeader(title)
 }
 
 @Composable

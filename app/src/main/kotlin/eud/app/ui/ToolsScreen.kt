@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import kotlin.math.roundToInt
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,8 +82,8 @@ private fun rememberHeading(): Float {
 fun ToolsScreen(repo: EudRepository) {
     var page by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
-        androidx.compose.material3.TabRow(selectedTabIndex = page) {
-            listOf("Compass & sun", "Ballistics").forEachIndexed { i, t ->
+        androidx.compose.material3.TabRow(selectedTabIndex = page, containerColor = MaterialTheme.colorScheme.background) {
+            listOf("NAV / SUN", "BALLISTICS").forEachIndexed { i, t ->
                 androidx.compose.material3.Tab(selected = page == i, onClick = { page = i }, text = { Text(t) })
             }
         }
@@ -103,10 +105,13 @@ private fun CompassAndSun(repo: EudRepository) {
     val onSurface = MaterialTheme.colorScheme.onSurface
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Compass", style = MaterialTheme.typography.titleMedium)
-        Text("Heading ${Format.bearing(trueHeading.toDouble())} true (declination ${"%.1f".format(declination)}°)")
+        HudHeader("Compass")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            HudReadout("Heading (true)", "%03d°".format(trueHeading.roundToInt() % 360), color = primary, big = true)
+            HudReadout("Declination", "%+.1f°".format(declination))
+        }
         target?.let { (name, p) ->
-            Text("Target: $name", fontWeight = FontWeight.Bold)
+            Text("TGT // ${name.uppercase()}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
             rangeBearing(me, p, settings)?.let { Text(it, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
             TextButton(onClick = { repo.navTarget.value = null }) { Text("Clear target") }
         } ?: Text("Pick a teammate or waypoint (Team tab, or tap it on the map) to get a pointer here.", style = MaterialTheme.typography.bodySmall)
@@ -114,13 +119,14 @@ private fun CompassAndSun(repo: EudRepository) {
         Canvas(Modifier.fillMaxWidth(0.85f).aspectRatio(1f).padding(8.dp)) {
             val r = min(size.width, size.height) / 2 * 0.9f
             val c = Offset(size.width / 2, size.height / 2)
-            drawCircle(onSurface, r, c, style = Stroke(3f))
+            drawCircle(primary.copy(alpha = 0.6f), r, c, style = Stroke(3f))
+            drawCircle(primary.copy(alpha = 0.25f), r * 0.5f, c, style = Stroke(1.5f))
             // Rose rotates so North points to real north.
             rotate(-trueHeading, c) {
                 for (i in 0 until 360 step 15) {
                     val a = Math.toRadians(i.toDouble())
                     val inner = if (i % 90 == 0) r * 0.78f else r * 0.88f
-                    drawLine(if (i == 0) Color.Red else onSurface,
+                    drawLine(if (i == 0) Color.Red else if (i % 90 == 0) onSurface else primary.copy(alpha = 0.6f),
                         Offset(c.x + inner * sin(a).toFloat(), c.y - inner * cos(a).toFloat()),
                         Offset(c.x + r * sin(a).toFloat(), c.y - r * cos(a).toFloat()), strokeWidth = if (i % 90 == 0) 6f else 2f)
                 }
@@ -139,8 +145,7 @@ private fun CompassAndSun(repo: EudRepository) {
         }
         Text("Hold the phone flat, away from metal. Calibrate by moving it in a figure 8.", style = MaterialTheme.typography.bodySmall)
 
-        Spacer(Modifier.height(12.dp)); HorizontalDivider(); Spacer(Modifier.height(12.dp))
-        Text("My position", style = MaterialTheme.typography.titleMedium)
+        HudHeader("My position")
         if (me == null) Text("Waiting for GPS…") else {
             Text("Lat/Lon: ${Format.latLon(me)}")
             Text("DMS: ${Format.dms(me)}")
@@ -149,8 +154,7 @@ private fun CompassAndSun(repo: EudRepository) {
             myLoc?.takeIf { it.hasAccuracy() }?.let { Text("Accuracy: ±${Format.distance(it.accuracy.toDouble(), settings.units)}") }
         }
 
-        Spacer(Modifier.height(12.dp)); HorizontalDivider(); Spacer(Modifier.height(12.dp))
-        Text("Sun and legal shooting light", style = MaterialTheme.typography.titleMedium)
+        HudHeader("Sun / legal light")
         if (me == null) Text("Needs a GPS fix.") else {
             for ((label, date) in listOf("Today" to LocalDate.now(), "Tomorrow" to LocalDate.now().plusDays(1))) {
                 val d = SunTimes.forDate(date, me.lat, me.lon, settings.legalBeforeSunriseMin, settings.legalAfterSunsetMin)

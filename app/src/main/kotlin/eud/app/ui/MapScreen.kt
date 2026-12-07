@@ -15,7 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLocationAlt
@@ -23,12 +24,10 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,7 +40,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -191,27 +189,28 @@ fun MapScreen(repo: EudRepository) {
     Box(Modifier.fillMaxSize()) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
-        // Crosshair marks where "add waypoint" drops a point.
-        Text("+", color = Color.White, fontSize = 30.sp, modifier = Modifier.align(Alignment.Center))
+        // Reticle marks where "add waypoint" drops a point.
+        Reticle(Modifier.align(Alignment.Center))
 
-        // Crosshair readout
-        Surface(color = Color(0xCC000000), modifier = Modifier.align(Alignment.TopCenter).padding(8.dp)) {
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                center?.let { Text(formatPoint(it, settings), color = Color.White, fontSize = 13.sp) }
-                rangeBearing(me, center, settings)?.let { Text("From me: $it", color = Color(0xFFB0BEC5), fontSize = 12.sp) }
-                if (me == null) Text("Waiting for GPS…", color = Color(0xFFFFCA28), fontSize = 12.sp)
+        // Reticle readout
+        HudPanel(Modifier.align(Alignment.TopStart).padding(8.dp), translucent = true) {
+            Text("RETICLE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            center?.let { Text(formatPoint(it, settings), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+            rangeBearing(me, center, settings)?.let {
+                Text("RNG/BRG  $it", color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp, style = MaterialTheme.typography.bodySmall)
             }
+            if (me == null) Text("AWAITING GPS FIX", color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp, style = MaterialTheme.typography.bodySmall)
         }
 
         download?.let { d ->
-            Surface(color = Color(0xEE000000), modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp, start = 16.dp, end = 16.dp)) {
+            HudPanel(Modifier.align(Alignment.BottomCenter).padding(bottom = 100.dp, start = 16.dp, end = 16.dp), accent = MaterialTheme.colorScheme.secondary) {
                 Column(Modifier.padding(10.dp).fillMaxWidth()) {
                     when (d) {
                         is DownloadProgress.Running -> {
-                            Text("Saving map: ${d.done} / ${d.total} tiles", color = Color.White)
+                            Text("SAVING MAP  ${d.done}/${d.total} TILES", color = MaterialTheme.colorScheme.secondary)
                             LinearProgressIndicator(progress = { if (d.total > 0) d.done.toFloat() / d.total else 0f }, modifier = Modifier.fillMaxWidth())
                         }
-                        DownloadProgress.Complete -> Text("Map area saved for offline use.", color = Color.White)
+                        DownloadProgress.Complete -> Text("MAP AREA SAVED FOR OFFLINE USE", color = MaterialTheme.colorScheme.primary)
                         is DownloadProgress.Failed -> Text("Download problem: ${d.reason}", color = Color(0xFFFF8A80))
                     }
                     TextButton(onClick = { download = null }) { Text("Hide") }
@@ -219,22 +218,34 @@ fun MapScreen(repo: EudRepository) {
             }
         }
 
-        // Right-side buttons
-        Column(Modifier.align(Alignment.CenterEnd).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            FloatingActionButton(onClick = { showLayers = true }) { Icon(Icons.Filled.Layers, "Map layers") }
-            FloatingActionButton(onClick = { showAdd = true }) { Icon(Icons.Filled.AddLocationAlt, "Add waypoint at crosshair") }
-            FloatingActionButton(onClick = {
+        // Right-side buttons: square, glove-size.
+        Column(Modifier.align(Alignment.CenterEnd).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            HudButton(Icons.Filled.Layers, "Map layers", { showLayers = true })
+            HudButton(Icons.Filled.AddLocationAlt, "Add waypoint at reticle", { showAdd = true })
+            HudButton(Icons.Filled.MyLocation, "Center on me", {
                 myLoc?.let { map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(it.latitude, it.longitude))) }
-            }) { Icon(Icons.Filled.MyLocation, "Center on me") }
+            })
         }
 
         // SOS button: long-press to avoid pocket triggers.
         Box(
-            Modifier.align(Alignment.BottomStart).padding(16.dp).size(72.dp).clip(CircleShape)
-                .background(if (sosActive) SosRed else Color(0xFF5D0000))
+            Modifier.align(Alignment.BottomStart).padding(12.dp).size(76.dp)
+                .background(if (sosActive) SosRed else Color(0xE63A0000), RoundedCornerShape(2.dp))
+                .border(2.dp, if (sosActive) Color.White else SosRed, RoundedCornerShape(2.dp))
+                .brackets(if (sosActive) Color.White else Color(0xFFFF5252), 12.dp, 3.dp)
                 .combinedClickable(onClick = { showSos = true }, onLongClick = { if (!sosActive) repo.startSos() else showSos = true }),
             contentAlignment = Alignment.Center,
-        ) { Text(if (sosActive) "SOS\nON" else "SOS", color = Color.White, fontWeight = FontWeight.Bold) }
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("SOS", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp, style = MaterialTheme.typography.titleLarge)
+                Text(if (sosActive) "ACTIVE" else "HOLD", color = Color.White.copy(alpha = 0.8f), fontSize = 9.sp, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+
+        // Scale / mode tag bottom-right
+        Text(settings.basemap.label.uppercase(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).background(Color(0xB3070A07)).padding(horizontal = 6.dp, vertical = 2.dp))
     }
 
     if (showSos) {

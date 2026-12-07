@@ -5,7 +5,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,7 +19,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -144,8 +142,7 @@ fun BallisticsScreen(repo: EudRepository) {
             if (rifle in mine) OutlinedButton(onClick = { editing = rifle }) { Text("Edit") }
         }
 
-        HorizontalDivider(Modifier.padding(vertical = 10.dp))
-        // ---- Shot ----
+        HudHeader("Shot")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(rangeText, { rangeText = it }, Modifier.weight(1f), label = { Text(if (metric) "Range (m)" else "Range (yd)") },
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
@@ -181,12 +178,11 @@ fun BallisticsScreen(repo: EudRepository) {
         }
         Text("Air pressure ${f1(pressureInHg)} inHg from $pressureSource", style = MaterialTheme.typography.bodySmall)
 
-        HorizontalDivider(Modifier.padding(vertical = 10.dp))
-        // ---- Answer ----
+        HudHeader("Firing solution", color = MaterialTheme.colorScheme.secondary)
         if (solution == null) Text("Enter a range to get a solution.")
         else {
             val s = solution
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)) {
+            HudPanel(Modifier.fillMaxWidth()) {
                 Text("ELEVATION", style = MaterialTheme.typography.labelMedium)
                 Text("${if (s.elevationMoa >= 0) "UP" else "DOWN"} ${f1(abs(s.elevationMoa))} MOA  ·  ${f1(abs(s.elevationMil))} MIL",
                     fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -205,7 +201,7 @@ fun BallisticsScreen(repo: EudRepository) {
         }
 
         // ---- Range card ----
-        Text("Range card (current conditions)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+        HudHeader("Range card", trailing = "CURRENT CONDITIONS")
         Column(Modifier.horizontalScroll(rememberScrollState())) {
             val hdr = if (metric) listOf("m", "MOA", "MIL", "Wind MIL", "m/s", "J") else listOf("yd", "MOA", "MIL", "Wind MOA", "fps", "ft-lb")
             CardRow(hdr, bold = true)

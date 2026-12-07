@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -72,14 +75,14 @@ fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
         item {
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Drone, aircraft and signal monitor", style = MaterialTheme.typography.titleMedium)
-                    Text("Listen-only. Nothing is transmitted.", style = MaterialTheme.typography.bodySmall)
+                    Text("// RF + AIR MONITOR", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("PASSIVE // LISTEN-ONLY // NOTHING TRANSMITTED", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(settings.detectEnabled, { v -> repo.settings.update { it.copy(detectEnabled = v) } })
             }
             Spacer(Modifier.height(8.dp))
             // Summary
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Stat("Drones", snap.drones.size, if (snap.drones.isNotEmpty()) DroneOrange else null, Modifier.weight(1f))
                 Stat("Aircraft", snap.aircraft.size, if (snap.aircraft.any { it.low }) SosRed else null, Modifier.weight(1f))
                 Stat("Trackers", snap.emitters.count { it.kind == EmitterKind.TRACKER && it.lastSeenMs > now - 120_000 },
@@ -87,14 +90,14 @@ fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
                 Stat("Bluetooth", snap.count(EmitterKind.BLE, now - 120_000), null, Modifier.weight(1f))
                 Stat("Wi-Fi", snap.count(EmitterKind.WIFI, now - 300_000), null, Modifier.weight(1f))
             }
-            Text("Signal activity, last 30 min (devices heard per minute)", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
+            HudHeader("Signal activity", trailing = "30 MIN · DEVICES/MIN")
             ActivityBars(snap.perMinute)
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
         }
 
         if (followers.isNotEmpty()) item {
             Column(Modifier.fillMaxWidth().background(SosRed.copy(alpha = 0.2f)).padding(8.dp)) {
-                Text("Possible tracker following you", color = SosRed, fontWeight = FontWeight.Bold)
+                Text("!! POSSIBLE TRACKER FOLLOWING YOU", color = SosRed, fontWeight = FontWeight.Bold)
                 followers.forEach { f ->
                     Text("${f.label}: with you ${(f.lastSeenMs - f.firstSeenMs) / 60_000} min while you moved ${Format.distance(f.maxMovedM, settings.units)}. Signal ${f.lastRssi} dBm (stronger = closer).")
                 }
@@ -102,7 +105,7 @@ fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
             }
         }
 
-        item { Text("Drones", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
+        item { HudHeader("Drones", color = DroneOrange, trailing = "${snap.drones.size} ACTIVE") }
         if (snap.drones.isEmpty()) item {
             Text("No drones broadcasting Remote ID nearby. Phones hear them out to roughly 0.5 to 1 mile; drones without Remote ID (homemade or modified) can't be seen this way.",
                 style = MaterialTheme.typography.bodySmall)
@@ -120,7 +123,7 @@ fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
         }
 
         item {
-            Text("Aircraft", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+            HudHeader("Aircraft", color = Hud.Cyan, trailing = if (snap.adsbConnected) "ADS-B LINK UP" else "NO ADS-B LINK")
             Text(if (snap.adsbConnected) "ADS-B receiver connected" else
                 "No ADS-B receiver. Phones can't hear aircraft on their own: connect the phone's Wi-Fi to a receiver box such as a Stratux and planes and helicopters show up here and on the map.",
                 style = MaterialTheme.typography.bodySmall,
@@ -132,13 +135,13 @@ fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
                 onShowMap()
             }.padding(vertical = 8.dp)) {
                 Text((if (a.low) "LOW  " else "") + "${a.traffic.category.label}  ${a.traffic.callsign.ifBlank { a.traffic.icaoHex }}",
-                    color = if (a.low) SosRed else Color(0xFF00E5FF), fontWeight = FontWeight.Bold)
+                    color = if (a.low) SosRed else Hud.Cyan, fontWeight = FontWeight.Bold)
                 Text(aircraftDetail(a, me, settings), style = MaterialTheme.typography.bodySmall)
             }
             HorizontalDivider()
         }
 
-        item { Text("Activity log", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp)) }
+        item { HudHeader("Activity log") }
         if (snap.log.isEmpty()) item { Text("Nothing yet.", style = MaterialTheme.typography.bodySmall) }
         items(snap.log.take(50), key = { "l-${it.timeMs}-${it.text.hashCode()}" }) { e ->
             Row(Modifier.padding(vertical = 3.dp)) {
@@ -152,7 +155,7 @@ fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
             }
         }
 
-        item { Text("Nearby devices", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp)) }
+        item { HudHeader("Nearby devices") }
         items(snap.emitters.filter { it.lastSeenMs > now - 300_000 }.take(40), key = { "e-" + it.key }) { e ->
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                 Text(e.label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
@@ -169,9 +172,14 @@ fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
 
 @Composable
 private fun Stat(label: String, value: Int, highlight: Color?, modifier: Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("$value", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = highlight ?: MaterialTheme.colorScheme.onSurface)
-        Text(label, style = MaterialTheme.typography.labelSmall)
+    val c = highlight ?: MaterialTheme.colorScheme.primary
+    Column(
+        modifier.background(MaterialTheme.colorScheme.surface).border(1.dp, c.copy(alpha = if (highlight != null) 0.8f else 0.3f))
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("%02d".format(value), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = if (highlight != null || value > 0) c else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

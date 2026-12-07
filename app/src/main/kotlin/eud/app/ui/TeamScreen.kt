@@ -41,8 +41,8 @@ fun TeamScreen(repo: EudRepository, onNavigate: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         item {
-            Column(Modifier.padding(vertical = 10.dp)) {
-                Text("Me: ${repo.callsign}", style = MaterialTheme.typography.titleMedium)
+            HudPanel(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                Text("SELF // ${repo.callsign.uppercase()}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Text(me?.let { formatPoint(it, settings) + " · alt " + Format.altitude(it.altM, settings.units) } ?: "No GPS fix yet")
                 Text(when (link) {
                     is LinkState.Connected -> "Radio connected"
@@ -52,7 +52,7 @@ fun TeamScreen(repo: EudRepository, onNavigate: () -> Unit) {
                     LinkState.Idle -> "No radio. Pick one in Setup."
                 }, color = if (link is LinkState.Connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
             }
-            HorizontalDivider()
+            HudHeader("Team", trailing = "${team.team.size} NODES")
         }
         if (team.team.isEmpty()) item { Text("Nobody heard yet. Teammates appear here once their radio is in range.", Modifier.padding(vertical = 16.dp)) }
         items(team.team, key = { it.nodeNum }) { m ->
@@ -65,7 +65,7 @@ fun TeamScreen(repo: EudRepository, onNavigate: () -> Unit) {
                 }.padding(vertical = 10.dp)
             ) {
                 Row {
-                    Text(m.callsign, fontWeight = FontWeight.Bold, color = when {
+                    Text(m.callsign.uppercase(), fontWeight = FontWeight.Bold, color = when {
                         m.sos != null -> SosRed
                         stale -> Color.Gray
                         else -> MaterialTheme.colorScheme.onSurface
@@ -83,7 +83,7 @@ fun TeamScreen(repo: EudRepository, onNavigate: () -> Unit) {
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                if (m.position != null) Text("Tap to navigate", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                if (m.position != null) Text("[ TAP TO NAVIGATE ]", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             HorizontalDivider()
         }

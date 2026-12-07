@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eud.app.data.EudRepository
@@ -49,13 +48,14 @@ fun ChatScreen(repo: EudRepository) {
             items(team.chat, key = { "${it.fromNode}-${it.id}-${it.timeMs}" }) { m ->
                 Box(Modifier.fillMaxWidth().padding(vertical = 3.dp), contentAlignment = if (m.outgoing) Alignment.CenterEnd else Alignment.CenterStart) {
                     Column(
-                        Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(10.dp))
-                            .background(if (m.outgoing) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant)
+                        Modifier.widthIn(max = 300.dp)
+                            .background(if (m.outgoing) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface)
+                            .border(1.dp, (if (m.outgoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline).copy(alpha = 0.5f))
                             .padding(8.dp)
                     ) {
-                        if (!m.outgoing) Text(m.fromName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(if (m.outgoing) "> ME" else "> " + m.fromName.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Text(m.text)
-                        val status = when { !m.outgoing -> ""; m.delivered == true -> " · delivered"; m.delivered == false -> " · sending / not confirmed"; else -> "" }
+                        val status = when { !m.outgoing -> ""; m.delivered == true -> " · ACK"; m.delivered == false -> " · NO ACK YET"; else -> "" }
                         Text(clockMs(m.timeMs) + status, style = MaterialTheme.typography.labelSmall)
                     }
                 }
@@ -65,8 +65,8 @@ fun ChatScreen(repo: EudRepository) {
             quick.forEach { q -> AssistChip(onClick = { repo.sendChat(q) }, label = { Text(q) }) }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(text, { text = it.take(200) }, Modifier.weight(1f), placeholder = { Text("Message team") })
-            Button(onClick = { repo.sendChat(text); text = "" }, enabled = text.isNotBlank(), modifier = Modifier.padding(start = 8.dp)) { Text("Send") }
+            OutlinedTextField(text, { text = it.take(200) }, Modifier.weight(1f), placeholder = { Text("MSG ALL STATIONS") })
+            Button(onClick = { repo.sendChat(text); text = "" }, enabled = text.isNotBlank(), modifier = Modifier.padding(start = 8.dp)) { Text("TX") }
         }
     }
 }

@@ -53,10 +53,12 @@ object MapStyle {
         val empty = """{"type":"FeatureCollection","features":[]}"""
         val sources = JSONObject()
         val layers = JSONArray()
-        layers.put(JSONObject().put("id", "bg").put("type", "background").put("paint", JSONObject().put("background-color", "#1b2418")))
+        layers.put(JSONObject().put("id", "bg").put("type", "background").put("paint", JSONObject().put("background-color", "#070a07")))
         basemapSource(s)?.let {
             sources.put("basemap", it)
-            layers.put(JSONObject().put("id", "basemap").put("type", "raster").put("source", "basemap"))
+            // Slightly darkened and desaturated so markers and the HUD stand out (and it's easier on the eyes at night).
+            layers.put(JSONObject().put("id", "basemap").put("type", "raster").put("source", "basemap")
+                .put("paint", JSONObject().put("raster-brightness-max", 0.82).put("raster-saturation", -0.35).put("raster-contrast", 0.1)))
         }
         for (id in listOf(SRC_TRACKS, SRC_WPT, SRC_TEAM, SRC_ME, SRC_DRONES, SRC_DRONE_LINES, SRC_AIRCRAFT)) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty)))
         layers.put(JSONObject().put("id", "tracks-layer").put("type", "line").put("source", SRC_TRACKS)
@@ -185,9 +187,8 @@ object MarkerArt {
     fun bitmap(label: String, color: Int, shape: Shape, density: Float): Bitmap {
         val d = density
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = Color.WHITE; textSize = 13 * d; typeface = Typeface.DEFAULT_BOLD
+            this.color = Color.WHITE; textSize = 12 * d; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
-        val halo = Paint(text).apply { this.color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 3 * d }
         val r = 9 * d
         val pad = 4 * d
         val textW = if (label.isEmpty()) 0f else text.measureText(label) + pad * 2
@@ -217,8 +218,14 @@ object MarkerArt {
         if (label.isNotEmpty()) {
             val x = cx + r + pad
             val y = cy - (text.descent() + text.ascent()) / 2
-            c.drawText(label, x, y, halo)
-            c.drawText(label, x, y, text)
+            // Dark label plate with a colored edge in the marker's color.
+            val plate = Paint().apply { this.color = Color.argb(215, 7, 10, 7) }
+            val edge = Paint().apply { this.color = color }
+            val top = cy - text.textSize / 2 - pad / 2; val bottom = cy + text.textSize / 2 + pad / 2
+            c.drawRect(x - pad / 2, top, w.toFloat() - 1, bottom, plate)
+            c.drawRect(x - pad / 2, top, x - pad / 2 + 2 * d, bottom, edge)
+            text.color = Color.WHITE
+            c.drawText(label, x + pad / 2, y, text)
         }
         return bmp
     }
