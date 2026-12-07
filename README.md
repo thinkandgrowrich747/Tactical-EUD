@@ -26,6 +26,8 @@ Built for emergency prep, hiking and hunting.
   position, height, speed and the pilot's location) over Bluetooth and Wi-Fi, shares sightings
   with the team over the mesh, warns when an AirTag/SmartTag/Tile seems to be following you,
   and shows how busy the airwaves around you are.
+- **Aircraft** (with an ADS-B receiver box such as a Stratux on the phone's Wi-Fi): planes and
+  helicopters on the map with altitude above you, and an alert for low aircraft nearby.
 - **Night mode**: red-on-black UI to keep your night vision.
 - Works on de-Googled phones (no Google Play Services needed).
 

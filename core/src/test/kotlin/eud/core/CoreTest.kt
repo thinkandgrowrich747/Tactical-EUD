@@ -340,3 +340,44 @@ class DetectionTest {
         assertIs<TeamState.Effect.DroneReported>(r.effects.single())
     }
 }
+
+class AdsbTest {
+    @Test fun gdl90CrcMatchesSpecExample() {
+        // Heartbeat example from the GDL 90 spec: 7E 00 81 41 DB D0 08 02 B3 8B 7E
+        val frame = byteArrayOf(0x7E, 0x00, 0x81.toByte(), 0x41, 0xDB.toByte(), 0xD0.toByte(), 0x08, 0x02, 0xB3.toByte(), 0x8B.toByte(), 0x7E)
+        val msgs = eud.core.detect.Gdl90.unframe(frame)
+        assertEquals(1, msgs.size)
+        assertEquals(true, eud.core.detect.Gdl90.decodeHeartbeat(msgs[0])!!.gpsValid)
+        frame[3] = 0x42 // corrupt -> dropped
+        assertTrue(eud.core.detect.Gdl90.unframe(frame).isEmpty())
+    }
+
+    @Test fun trafficRoundTripAndEscaping() {
+        val t = eud.core.detect.Gdl90.Traffic(0x7E7D01, "N738GT", GeoPoint(40.4, -105.7), 12_500, true, 110, -640, 70.3,
+            eud.core.detect.Gdl90.Category.ROTORCRAFT, 0)
+        val back = eud.core.detect.Gdl90.decodeTraffic(eud.core.detect.Gdl90.unframe(eud.core.detect.Gdl90.encodeTraffic(t)).single())!!
+        assertEquals(0x7E7D01, back.icao)
+        assertEquals("N738GT", back.callsign)
+        assertEquals(40.4, back.point.lat, 1e-4); assertEquals(-105.7, back.point.lon, 1e-4)
+        assertEquals(12_500, back.altitudeFt); assertEquals(110, back.speedKt); assertEquals(-640, back.verticalFpm)
+        assertEquals(70.3, back.trackDeg, 1.5)
+        assertEquals(eud.core.detect.Gdl90.Category.ROTORCRAFT, back.category)
+        assertTrue(back.airborne)
+    }
+
+    @Test fun demoAircraftAndLowAlert() {
+        val me = GeoPoint(40.34, -105.68, 2900.0)
+        val sky = DemoSky(me, kotlin.random.Random(3))
+        val mon = eud.core.detect.DetectionMonitor()
+        val now = System.currentTimeMillis()
+        val ev = mon.observeAdsb(sky.adsb(now), me, now)
+        val snap = mon.snapshot(now)
+        assertTrue(snap.adsbConnected)
+        assertEquals(3, snap.aircraft.size)
+        assertEquals("LIFE2", snap.aircraft.first().traffic.callsign) // low helicopter sorted first
+        assertTrue(snap.aircraft.first().low)
+        assertEquals(1, ev.count { it.kind == eud.core.detect.ActivityEvent.Kind.AIRCRAFT_LOW })
+        assertFalse(snap.aircraft.first { it.traffic.callsign == "UAL1472" }.low)
+        assertTrue(mon.snapshot(now + 60_000).adsbConnected.not())
+    }
+}

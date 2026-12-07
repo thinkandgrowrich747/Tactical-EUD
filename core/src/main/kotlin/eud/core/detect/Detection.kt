@@ -62,8 +62,19 @@ data class Emitter(
             maxMovedM >= DetectionMonitor.FOLLOW_MIN_MOVE_M
 }
 
+data class Aircraft(
+    val traffic: Gdl90.Traffic,
+    val firstSeenMs: Long,
+    val lastSeenMs: Long,
+    /** Altitude above you in feet (uses your GPS altitude when known). */
+    val aboveMeFt: Int?,
+    val distanceM: Double?,
+    /** Low and close: worth an alert (helicopter, crop duster, search plane...). */
+    val low: Boolean,
+)
+
 data class ActivityEvent(val timeMs: Long, val kind: Kind, val text: String, val point: GeoPoint? = null) {
-    enum class Kind { DRONE_NEW, DRONE_LOST, DRONE_TEAM, TRACKER_FOLLOWING, INFO }
+    enum class Kind { DRONE_NEW, DRONE_LOST, DRONE_TEAM, TRACKER_FOLLOWING, AIRCRAFT_NEW, AIRCRAFT_LOW, INFO }
 }
 
 data class DetectionSnapshot(
@@ -72,6 +83,9 @@ data class DetectionSnapshot(
     val log: List<ActivityEvent> = emptyList(),
     /** Distinct emitters heard per minute, oldest first (last 30 minutes). */
     val perMinute: List<Int> = emptyList(),
+    val aircraft: List<Aircraft> = emptyList(),
+    /** True while an ADS-B receiver (e.g. Stratux) is sending us data. */
+    val adsbConnected: Boolean = false,
 ) {
     val activeDrones get() = drones
     val followers get() = emitters.filter { it.following }
@@ -90,6 +104,11 @@ class DetectionMonitor {
         const val FOLLOW_MIN_MS = 10 * 60_000L
         const val FOLLOW_MIN_MOVE_M = 300.0
         const val MAX_LOG = 300
+        const val AIRCRAFT_LOST_MS = 60_000L
+        /** Alert on aircraft within this distance... */
+        const val LOW_RADIUS_M = 5_000.0
+        /** ...and below this height above you (helicopters always count). */
+        const val LOW_CEILING_FT = 2_500
         const val APPLE = 0x004C
         const val SAMSUNG_TAG_UUID = "0000fd5a-0000-1000-8000-00805f9b34fb"
         const val TILE_UUID_1 = "0000feed-0000-1000-8000-00805f9b34fb"
@@ -102,6 +121,31 @@ class DetectionMonitor {
     private val minuteSets = ArrayDeque<Pair<Long, MutableSet<String>>>()
     private val alertedFollowers = HashSet<String>()
     private val aliases = HashMap<String, String>()
+    private val aircraft = LinkedHashMap<Int, Aircraft>()
+    private val alertedLow = HashSet<Int>()
+    private var lastAdsbMs = 0L
+
+    /** Feed one UDP datagram from an ADS-B receiver (GDL 90). */
+    fun observeAdsb(datagram: ByteArray, me: GeoPoint?, now: Long): List<ActivityEvent> {
+        val events = ArrayList<ActivityEvent>()
+        for (m in Gdl90.unframe(datagram)) {
+            lastAdsbMs = now
+            val t = Gdl90.decodeTraffic(m)?.takeIf { m[0].toInt() == Gdl90.ID_TRAFFIC } ?: continue
+            val old = aircraft[t.icao]
+            val dist = me?.let { Geo.distanceM(it, t.point) }
+            val above = t.altitudeFt?.let { ft -> me?.altM?.let { ft - (it * 3.28084).toInt() } ?: ft }
+            val low = t.airborne && dist != null && dist <= LOW_RADIUS_M &&
+                (t.category == Gdl90.Category.ROTORCRAFT || (above != null && above <= LOW_CEILING_FT))
+            val a = Aircraft(t, old?.firstSeenMs ?: now, now, above, dist, low)
+            aircraft[t.icao] = a
+            val name = t.callsign.ifBlank { t.icaoHex }
+            val where = listOfNotNull(dist?.let { "%.1f mi".format(it / 1609.344) }, above?.let { "$it ft above you" }).joinToString(", ")
+            if (old == null) events += ActivityEvent(now, ActivityEvent.Kind.AIRCRAFT_NEW, "${t.category.label} $name: $where", t.point)
+            if (low && alertedLow.add(t.icao)) events += ActivityEvent(now, ActivityEvent.Kind.AIRCRAFT_LOW, "Low ${t.category.label.lowercase()} $name nearby: $where", t.point)
+        }
+        log(events)
+        return events
+    }
 
     /** Classifies a BLE advertisement as a known tracking tag, or null. */
     fun trackerType(o: RawObservation): String? = when {
@@ -201,6 +245,8 @@ class DetectionMonitor {
             }
         }
         emitters.entries.removeAll { now - it.value.lastSeenMs > EMITTER_FORGET_MS }
+        aircraft.entries.removeAll { now - it.value.lastSeenMs > AIRCRAFT_LOST_MS }
+        alertedLow.retainAll(aircraft.keys)
         while (minuteSets.isNotEmpty() && minuteSets.first().first < now / 60_000 - 30) minuteSets.removeFirst()
         log(events)
         return events
@@ -218,6 +264,7 @@ class DetectionMonitor {
     }
 
     fun reset() {
+        aircraft.clear(); alertedLow.clear(); lastAdsbMs = 0
         drones.clear(); emitters.clear(); log.clear(); minuteSets.clear(); alertedFollowers.clear(); aliases.clear()
     }
 
@@ -231,6 +278,8 @@ class DetectionMonitor {
             emitters = emitters.values.sortedWith(compareByDescending<Emitter> { it.following }.thenByDescending { it.kind == EmitterKind.TRACKER }.thenByDescending { it.lastRssi }),
             log = log.toList().asReversed(),
             perMinute = counts,
+            aircraft = aircraft.values.sortedWith(compareByDescending<Aircraft> { it.low }.thenBy { it.distanceM ?: Double.MAX_VALUE }),
+            adsbConnected = now - lastAdsbMs < 15_000,
         )
     }
 }

@@ -1,6 +1,7 @@
 package eud.core.demo
 
 import eud.core.detect.DetectionMonitor
+import eud.core.detect.Gdl90
 import eud.core.detect.RawObservation
 import eud.core.detect.RemoteId
 import eud.core.geo.Geo
@@ -30,6 +31,25 @@ class DemoSky(private val me: GeoPoint, private val rnd: Random = Random.Default
         val bearing = (nowMs % 240_000L) / 240_000.0 * 360
         val p = Geo.destination(orbitCenter, 400.0, bearing)
         return p to (bearing + 90) % 360
+    }
+
+    private val start = System.currentTimeMillis()
+
+    /**
+     * Pretend ADS-B receiver output (GDL 90 over UDP): a small plane crossing overhead, a
+     * medical helicopter flying low nearby, and an airliner at cruise altitude.
+     */
+    fun adsb(nowMs: Long): ByteArray {
+        val t = (nowMs - start) / 1000.0
+        val meFt = ((me.altM ?: 2000.0) * 3.28084).toInt()
+        fun at(from: GeoPoint, bearing: Double, speedKt: Int) = Geo.destination(from, t * speedKt * 0.514444 % 40_000, bearing)
+        val cessna = at(Geo.destination(me, 15_000.0, 250.0), 70.0, 110)
+        val heli = Geo.destination(Geo.destination(me, 2_500.0, 20.0), 1_200.0, (t * 3) % 360) // orbiting, like a search pattern
+        val jet = at(Geo.destination(me, 30_000.0, 200.0), 20.0, 460)
+        return Gdl90.encodeHeartbeat() +
+            Gdl90.encodeTraffic(Gdl90.Traffic(0xA1B2C3, "N738GT", cessna, meFt + 3_000, true, 110, 0, 70.0, Gdl90.Category.LIGHT, 0)) +
+            Gdl90.encodeTraffic(Gdl90.Traffic(0xA4F00D, "LIFE2", heli, meFt + 800, true, 60, -128, (t * 3 + 90) % 360, Gdl90.Category.ROTORCRAFT, 0)) +
+            Gdl90.encodeTraffic(Gdl90.Traffic(0xAB1234, "UAL1472", jet, 36_000, true, 460, 0, 20.0, Gdl90.Category.LARGE, 0))
     }
 
     /** Called once when demo starts: back-dated tag sightings so the "being followed" alert fires. */

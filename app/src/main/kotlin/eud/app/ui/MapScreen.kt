@@ -73,6 +73,7 @@ private sealed interface Selection {
     data class Wpt(val id: String) : Selection
     data class Member(val node: Long) : Selection
     data class DroneSel(val key: String) : Selection
+    data class Plane(val icao: Int) : Selection
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -129,9 +130,10 @@ fun MapScreen(repo: EudRepository) {
             m.addOnMapClickListener { ll ->
                 val pt: PointF = m.projection.toScreenLocation(ll)
                 val box = android.graphics.RectF(pt.x - 24, pt.y - 24, pt.x + 24, pt.y + 24)
-                val f = m.queryRenderedFeatures(box, MapStyle.LAYER_DRONES, MapStyle.LAYER_WPT, MapStyle.LAYER_TEAM).firstOrNull()
+                val f = m.queryRenderedFeatures(box, MapStyle.LAYER_AIRCRAFT, MapStyle.LAYER_DRONES, MapStyle.LAYER_WPT, MapStyle.LAYER_TEAM).firstOrNull()
                 selection = when (f?.getStringProperty("kind")) {
                     "drone" -> Selection.DroneSel(f.getStringProperty("id"))
+                    "aircraft" -> Selection.Plane(f.getNumberProperty("id").toInt())
                     "wpt" -> Selection.Wpt(f.getStringProperty("id"))
                     "team" -> Selection.Member(f.getNumberProperty("node").toLong())
                     else -> null
@@ -168,6 +170,9 @@ fun MapScreen(repo: EudRepository) {
         for (i in icons) if (s.getImage(i.id) == null) s.addImage(i.id, MarkerArt.bitmap(i.label, i.color, i.shape, density))
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_DRONES)?.setGeoJson(pts)
         s.getSourceAs<GeoJsonSource>(MapStyle.SRC_DRONE_LINES)?.setGeoJson(lines)
+        val (ac, acIcons) = MapStyle.aircraftFeatures(detection.aircraft)
+        for (i in acIcons) if (s.getImage(i.id) == null) s.addImage(i.id, MarkerArt.bitmap(i.label, i.color, i.shape, density))
+        s.getSourceAs<GeoJsonSource>(MapStyle.SRC_AIRCRAFT)?.setGeoJson(ac)
     }
     LaunchedEffect(style, team, tracks, myLoc, sosActive) {
         val s = style ?: return@LaunchedEffect
@@ -320,6 +325,9 @@ fun MapScreen(repo: EudRepository) {
             is Selection.Wpt -> team.waypoints[sel.id]?.let { w -> Triple(w.name, w.point, "${w.type.label} · by ${w.createdBy} · ${clockMs(w.timeMs)}" + if (w.note.isNotBlank()) "\n${w.note}" else "") }
             is Selection.DroneSel -> detection.drones.firstOrNull { it.key == sel.key }?.let { d ->
                 Triple("${d.uaType.label} ${d.uasId}", d.point, droneDetail(d, me, settings))
+            }
+            is Selection.Plane -> detection.aircraft.firstOrNull { it.traffic.icao == sel.icao }?.let { a ->
+                Triple("${a.traffic.category.label} ${a.traffic.callsign.ifBlank { a.traffic.icaoHex }}", a.traffic.point, aircraftDetail(a, me, settings))
             }
             is Selection.Member -> team.members[sel.node]?.let { m -> Triple(m.callsign, m.position, "Position ${timeAgo(m.positionTimeMs)}" + (m.batteryPct?.let { " · battery $it%" } ?: "")) }
         } ?: Triple("Gone", null, "")

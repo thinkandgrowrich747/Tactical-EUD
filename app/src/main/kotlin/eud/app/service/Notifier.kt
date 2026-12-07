@@ -32,7 +32,7 @@ class Notifier(private val context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_STATUS, "Radio link", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_CHAT, "Team chat", NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(CH_DETECT, "Drone and tracker alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+        nm.createNotificationChannel(NotificationChannel(CH_DETECT, "Drone, aircraft and tracker alerts", NotificationManager.IMPORTANCE_HIGH).apply {
             enableVibration(true); vibrationPattern = longArrayOf(0, 300, 200, 300)
         })
         nm.createNotificationChannel(NotificationChannel(CH_SOS, "SOS alerts", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -84,6 +84,7 @@ class Notifier(private val context: Context) {
         val title = when (e.kind) {
             eud.core.detect.ActivityEvent.Kind.TRACKER_FOLLOWING -> "Possible tracker following you"
             eud.core.detect.ActivityEvent.Kind.DRONE_TEAM -> "Teammate spotted a drone"
+            eud.core.detect.ActivityEvent.Kind.AIRCRAFT_LOW -> "Low aircraft nearby"
             else -> "Drone detected"
         }
         NotificationManagerCompat.from(context).notify(detectId++,

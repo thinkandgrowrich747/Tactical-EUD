@@ -36,6 +36,9 @@ pretend teammates so you can see the map, team list, chat and SOS working.
    - **Detect**: a pretend drone circles south-east of you (orange triangle on the map, with a
      dashed line to its pilot's X). After a few seconds you also get a "possible tracker
      following you" warning from a simulated AirTag.
+   - **Aircraft** (Detect tab and map): a small plane crossing, a medical helicopter circling
+     low nearby (red, with a "low aircraft" alert) and an airliner at 36,000 ft, as if an
+     ADS-B receiver box were connected.
    - **Tools**: compass pointer to your target, MGRS, legal shooting light.
    - **Setup → Night mode** for the red UI.
 

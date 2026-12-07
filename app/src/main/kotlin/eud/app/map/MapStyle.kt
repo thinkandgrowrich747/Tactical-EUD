@@ -28,6 +28,8 @@ object MapStyle {
     const val SRC_DRONES = "drones"
     const val SRC_DRONE_LINES = "drone-lines"
     const val LAYER_DRONES = "drone-layer"
+    const val SRC_AIRCRAFT = "aircraft"
+    const val LAYER_AIRCRAFT = "aircraft-layer"
     const val LAYER_TEAM = "team-layer"
     const val LAYER_WPT = "wpt-layer"
     const val LAYER_ME = "me-layer"
@@ -56,13 +58,13 @@ object MapStyle {
             sources.put("basemap", it)
             layers.put(JSONObject().put("id", "basemap").put("type", "raster").put("source", "basemap"))
         }
-        for (id in listOf(SRC_TRACKS, SRC_WPT, SRC_TEAM, SRC_ME, SRC_DRONES, SRC_DRONE_LINES)) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty)))
+        for (id in listOf(SRC_TRACKS, SRC_WPT, SRC_TEAM, SRC_ME, SRC_DRONES, SRC_DRONE_LINES, SRC_AIRCRAFT)) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty)))
         layers.put(JSONObject().put("id", "tracks-layer").put("type", "line").put("source", SRC_TRACKS)
             .put("paint", JSONObject().put("line-color", "#ffca28").put("line-width", 3).put("line-opacity", 0.85)))
         // Dashed line from each drone to its operator.
         layers.put(JSONObject().put("id", "drone-line-layer").put("type", "line").put("source", SRC_DRONE_LINES)
             .put("paint", JSONObject().put("line-color", "#ff6d00").put("line-width", 2).put("line-dasharray", JSONArray(listOf(2, 2)))))
-        for ((layer, src) in listOf(LAYER_WPT to SRC_WPT, LAYER_DRONES to SRC_DRONES, LAYER_TEAM to SRC_TEAM, LAYER_ME to SRC_ME)) {
+        for ((layer, src) in listOf(LAYER_WPT to SRC_WPT, LAYER_AIRCRAFT to SRC_AIRCRAFT, LAYER_DRONES to SRC_DRONES, LAYER_TEAM to SRC_TEAM, LAYER_ME to SRC_ME)) {
             layers.put(JSONObject().put("id", layer).put("type", "symbol").put("source", src).put("layout", JSONObject()
                 .put("icon-image", JSONArray(listOf("get", "icon")))
                 .put("icon-allow-overlap", true)
@@ -138,6 +140,21 @@ object MapStyle {
             }
         }
         return Triple(fc(feats), fc(lines), icons)
+    }
+
+    /** ADS-B aircraft: cyan, or red when low and close. Label = callsign + height above you. */
+    fun aircraftFeatures(list: List<eud.core.detect.Aircraft>): Pair<String, List<Icon>> {
+        val icons = ArrayList<Icon>()
+        val feats = list.map { a ->
+            val t = a.traffic
+            val name = t.callsign.ifBlank { t.icaoHex }
+            val label = name + (a.aboveMeFt?.let { " +${it}ft" } ?: "") + if (t.category == eud.core.detect.Gdl90.Category.ROTORCRAFT) " HELO" else ""
+            val color = if (a.low) Color.rgb(255, 23, 68) else Color.rgb(0, 229, 255)
+            val icon = Icon("ac-$label-$color", label, color, MarkerArt.Shape.TRIANGLE)
+            icons += icon
+            point(t.point.lat, t.point.lon, JSONObject().put("icon", icon.id).put("kind", "aircraft").put("id", t.icao))
+        }
+        return fc(feats) to icons
     }
 
     fun trackFeatures(tracks: List<Track>): String = fc(tracks.map { t ->

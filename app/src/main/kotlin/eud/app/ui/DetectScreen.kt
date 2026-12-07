@@ -47,6 +47,18 @@ fun droneDetail(d: Drone, me: GeoPoint?, s: EudSettings): String = listOfNotNull
     "Last update ${timeAgo(d.lastSeenMs)}",
 ).joinToString("\n")
 
+fun aircraftDetail(a: eud.core.detect.Aircraft, me: GeoPoint?, s: EudSettings): String {
+    val t = a.traffic
+    return listOfNotNull(
+        rangeBearing(me, t.point, s)?.let { "$it from you" },
+        t.altitudeFt?.let { "Altitude $it ft" + (a.aboveMeFt?.let { ab -> " ($ab ft above you)" } ?: "") },
+        t.speedKt?.let { "Speed $it knots, heading ${Format.bearing(t.trackDeg)}" },
+        t.verticalFpm?.takeIf { it != 0 }?.let { if (it > 0) "Climbing $it ft/min" else "Descending ${-it} ft/min" },
+        "ICAO ${t.icaoHex}" + if (t.emergency != 0) " · EMERGENCY code ${t.emergency}" else "",
+        "Last update ${timeAgo(a.lastSeenMs)}",
+    ).joinToString("\n")
+}
+
 @Composable
 fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
     val snap by repo.detection.collectAsStateWithLifecycle()
@@ -60,7 +72,7 @@ fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
         item {
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Drone and signal monitor", style = MaterialTheme.typography.titleMedium)
+                    Text("Drone, aircraft and signal monitor", style = MaterialTheme.typography.titleMedium)
                     Text("Listen-only. Nothing is transmitted.", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(settings.detectEnabled, { v -> repo.settings.update { it.copy(detectEnabled = v) } })
@@ -69,6 +81,7 @@ fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
             // Summary
             Row(Modifier.fillMaxWidth()) {
                 Stat("Drones", snap.drones.size, if (snap.drones.isNotEmpty()) DroneOrange else null, Modifier.weight(1f))
+                Stat("Aircraft", snap.aircraft.size, if (snap.aircraft.any { it.low }) SosRed else null, Modifier.weight(1f))
                 Stat("Trackers", snap.emitters.count { it.kind == EmitterKind.TRACKER && it.lastSeenMs > now - 120_000 },
                     if (followers.isNotEmpty()) SosRed else null, Modifier.weight(1f))
                 Stat("Bluetooth", snap.count(EmitterKind.BLE, now - 120_000), null, Modifier.weight(1f))
@@ -106,13 +119,33 @@ fun DetectScreen(repo: EudRepository, onShowMap: () -> Unit) {
             HorizontalDivider()
         }
 
+        item {
+            Text("Aircraft", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+            Text(if (snap.adsbConnected) "ADS-B receiver connected" else
+                "No ADS-B receiver. Phones can't hear aircraft on their own: connect the phone's Wi-Fi to a receiver box such as a Stratux and planes and helicopters show up here and on the map.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (snap.adsbConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+        }
+        items(snap.aircraft, key = { "a-" + it.traffic.icao }) { a ->
+            Column(Modifier.fillMaxWidth().clickable {
+                repo.navTarget.value = a.traffic.callsign.ifBlank { a.traffic.icaoHex } to a.traffic.point
+                onShowMap()
+            }.padding(vertical = 8.dp)) {
+                Text((if (a.low) "LOW  " else "") + "${a.traffic.category.label}  ${a.traffic.callsign.ifBlank { a.traffic.icaoHex }}",
+                    color = if (a.low) SosRed else Color(0xFF00E5FF), fontWeight = FontWeight.Bold)
+                Text(aircraftDetail(a, me, settings), style = MaterialTheme.typography.bodySmall)
+            }
+            HorizontalDivider()
+        }
+
         item { Text("Activity log", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp)) }
         if (snap.log.isEmpty()) item { Text("Nothing yet.", style = MaterialTheme.typography.bodySmall) }
         items(snap.log.take(50), key = { "l-${it.timeMs}-${it.text.hashCode()}" }) { e ->
             Row(Modifier.padding(vertical = 3.dp)) {
                 Text(clockMs(e.timeMs) + "  ", style = MaterialTheme.typography.labelSmall)
                 Text(e.text, style = MaterialTheme.typography.bodySmall, color = when (e.kind) {
-                    ActivityEvent.Kind.TRACKER_FOLLOWING -> SosRed
+                    ActivityEvent.Kind.TRACKER_FOLLOWING, ActivityEvent.Kind.AIRCRAFT_LOW -> SosRed
+                    ActivityEvent.Kind.AIRCRAFT_NEW -> Color(0xFF00E5FF)
                     ActivityEvent.Kind.DRONE_NEW, ActivityEvent.Kind.DRONE_TEAM -> DroneOrange
                     else -> MaterialTheme.colorScheme.onSurface
                 })

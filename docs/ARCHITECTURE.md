@@ -44,6 +44,11 @@ following the opendroneid-core-c layout. `DetectionMonitor` tracks drones, track
 that stays with you for 10+ minutes while you move 300+ m. Drones heard locally are shared
 over the mesh as `DroneSighting` messages (about 50 bytes, at most once a minute per drone).
 
+Aircraft come from an ADS-B receiver box (Stratux, Sentry, Stratus, pingStation...) that the
+phone joins over Wi-Fi. These boxes send GDL 90 over UDP port 4000; `core/detect/Gdl90.kt`
+decodes Traffic Reports (position, altitude, speed, track, callsign, category). An aircraft
+within 5 km and below 2,500 ft above you (or any helicopter that close) raises an alert.
+
 What a phone can't see: drones without Remote ID, drone control/video links, radios, and
 anything outside 2.4/5 GHz Bluetooth/Wi-Fi. That needs an SDR (planned, see parts list).
 

@@ -90,6 +90,17 @@ class EudRepository(private val context: Context) {
     fun startDetection(scanner: RfScanner) {
         if (scanJob?.isActive == true) return
         scanJob = scope.launch {
+            // ADS-B receiver box (Stratux etc.) on the phone's Wi-Fi. Retries if the port is busy.
+            launch {
+                while (isActive) {
+                    runCatching {
+                        eud.app.detect.AdsbReceiver().datagrams().collect { d ->
+                            if (settings.value.detectEnabled) observeAdsb(d)
+                        }
+                    }
+                    delay(10_000)
+                }
+            }
             launch {
                 merge(scanner.ble(), scanner.wifi()).collect { if (settings.value.detectEnabled) observe(it) }
             }
@@ -108,13 +119,19 @@ class EudRepository(private val context: Context) {
         if (o.serviceData.containsKey(RemoteId.BLE_SERVICE_UUID) || o.vendorIes.isNotEmpty()) maybeShareDrones()
     }
 
+    private suspend fun observeAdsb(d: ByteArray) {
+        val ev = monitorLock.withLock { monitor.observeAdsb(d, myPoint(), System.currentTimeMillis()) }
+        handleDetectEvents(ev)
+    }
+
     private suspend fun publishDetection() {
         _detect.value = monitorLock.withLock { monitor.snapshot(System.currentTimeMillis()) }
     }
 
     private suspend fun handleDetectEvents(ev: List<ActivityEvent>) {
         for (e in ev) when (e.kind) {
-            ActivityEvent.Kind.DRONE_NEW, ActivityEvent.Kind.DRONE_TEAM, ActivityEvent.Kind.TRACKER_FOLLOWING -> notifier.detection(e)
+            ActivityEvent.Kind.DRONE_NEW, ActivityEvent.Kind.DRONE_TEAM, ActivityEvent.Kind.TRACKER_FOLLOWING,
+            ActivityEvent.Kind.AIRCRAFT_LOW -> notifier.detection(e)
             else -> Unit
         }
         if (ev.isNotEmpty()) publishDetection()
@@ -174,6 +191,7 @@ class EudRepository(private val context: Context) {
                     delay(4_000)
                     while (isActive) {
                         for (o in sky.tick(System.currentTimeMillis())) observe(o)
+                        observeAdsb(sky.adsb(System.currentTimeMillis()))
                         publishDetection()
                         delay(5_000)
                     }
