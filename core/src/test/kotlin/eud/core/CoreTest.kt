@@ -1,0 +1,257 @@
+package eud.core
+
+import eud.core.geo.Geo
+import eud.core.geo.Mgrs
+import eud.core.io.GpxKml
+import eud.core.mesh.MeshCodec
+import eud.core.mesh.Meshtastic
+import eud.core.mesh.PortNum
+import eud.core.mesh.RadioEvent
+import eud.core.model.GeoPoint
+import eud.core.model.WaypointType
+import eud.core.proto.ProtoReader
+import eud.core.proto.ProtoWriter
+import eud.core.sun.SunTimes
+import eud.core.team.TeamState
+import eud.core.wire.EudCodec
+import eud.core.wire.EudMessage
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.abs
+import kotlin.test.*
+
+class ProtoTest {
+    @Test fun varintAndNegativeRoundTrip() {
+        val b = ProtoWriter().uint32(1, 300).int32(2, -5).sint32(3, -1234).fixed32(4, -123456789).string(5, "hé").toByteArray()
+        val f = ProtoReader(b).toList()
+        assertEquals(300, f[0].asInt)
+        assertEquals(-5, f[1].asInt)
+        assertEquals(-1234, f[2].asSInt)
+        assertEquals(-123456789, f[3].asInt)
+        assertEquals("hé", f[4].asString)
+    }
+
+    @Test fun knownEncoding() {
+        // field 1 varint 150 -> 08 96 01 (protobuf docs example)
+        assertContentEquals(byteArrayOf(0x08, 0x96.toByte(), 0x01), ProtoWriter().uint32(1, 150).toByteArray())
+    }
+}
+
+class MeshCodecTest {
+    @Test fun wantConfigIsField3() {
+        assertContentEquals(byteArrayOf(0x18, 0x2A), MeshCodec.wantConfig(42))
+    }
+
+    @Test fun decodesFromRadioPacket() {
+        // Build what the radio would send: FromRadio{ id=7, packet=MeshPacket{from,to,decoded{TEXT,"hi"},id} }
+        val fr = ProtoWriter().uint32(1, 7).message(2) {
+            fixed32(1, 0x1234abcd)
+            fixed32(2, -1) // broadcast
+            message(4) { uint32(1, PortNum.TEXT_MESSAGE_APP); string(2, "hi") }
+            fixed32(6, 99)
+            fixed32(7, 1_700_000_000)
+            float(8, 6.5f)
+        }.toByteArray()
+        val ev = MeshCodec.decodeFromRadio(fr) as RadioEvent.Packet
+        assertEquals(0x1234abcdL, ev.packet.from)
+        assertEquals(Meshtastic.BROADCAST, ev.packet.to)
+        assertEquals("hi", ev.packet.payload.toString(Charsets.UTF_8))
+        assertEquals(99L, ev.packet.id)
+        assertEquals(6.5f, ev.packet.rxSnr)
+        assertTrue(ev.packet.isBroadcast)
+    }
+
+    @Test fun decodesNodeInfo() {
+        val fr = ProtoWriter().message(4) {
+            uint32(1, 0xdeadbeef.toInt())
+            message(2) { string(1, "!deadbeef"); string(2, "Bravo"); string(3, "BRV") }
+            bytes(3, MeshCodec.encodePosition(GeoPoint(38.5, -105.25, 2500.0), 1_700_000_000))
+        }.toByteArray()
+        val ev = MeshCodec.decodeFromRadio(fr) as RadioEvent.Node
+        assertEquals(0xdeadbeefL, ev.num)
+        assertEquals("Bravo", ev.user!!.longName)
+        assertEquals(38.5, ev.position!!.lat, 1e-6)
+        assertEquals(-105.25, ev.position!!.lon, 1e-6)
+        assertEquals(2500.0, ev.position!!.altM)
+    }
+
+    @Test fun sendPacketRoundTripsThroughDecoder() {
+        val payload = EudCodec.encode(EudMessage.SyncRequest)
+        val toRadio = MeshCodec.sendPacket(5, PortNum.PRIVATE_APP, payload)
+        // ToRadio.packet (1) has the same MeshPacket layout as FromRadio.packet (2)
+        val inner = ProtoReader(toRadio).first().asBytes
+        val asFrom = ProtoWriter().bytes(2, inner).toByteArray()
+        val ev = MeshCodec.decodeFromRadio(asFrom) as RadioEvent.Packet
+        assertEquals(PortNum.PRIVATE_APP, ev.packet.portnum)
+        assertEquals(EudMessage.SyncRequest, EudCodec.decode(ev.packet.payload))
+    }
+}
+
+class EudCodecTest {
+    @Test fun roundTripsAllMessages() {
+        val p = GeoPoint(45.123456, -110.987654, 1834.0)
+        val msgs = listOf(
+            EudMessage.Pli("Alpha", p, 1_765_000_000, 1.4, 270.0, 87, 5),
+            EudMessage.WaypointAdd("ab12cd34", "Truck", WaypointType.VEHICLE, p, 1_765_000_000, "north lot"),
+            EudMessage.WaypointDelete("ab12cd34"),
+            EudMessage.Sos("Alpha", p, "rolled ankle", 1_765_000_000),
+            EudMessage.Sos("Alpha", null, "", 1_765_000_000),
+            EudMessage.SosCancel("Alpha", 1_765_000_100),
+            EudMessage.SyncRequest,
+        )
+        for (m in msgs) {
+            val bytes = EudCodec.encode(m)
+            assertTrue(bytes.size <= Meshtastic.MAX_PAYLOAD, "$m is ${bytes.size} bytes")
+            val back = EudCodec.decode(bytes)
+            if (m is EudMessage.Pli) {
+                back as EudMessage.Pli
+                assertEquals(m.point.lat, back.point.lat, 1e-7)
+                assertEquals(m.speedMps!!, back.speedMps!!, 0.05)
+                assertEquals(m.copy(point = back.point, speedMps = back.speedMps), back)
+            } else if (m is EudMessage.WaypointAdd) {
+                back as EudMessage.WaypointAdd
+                assertEquals(m.point.lon, back.point.lon, 1e-7)
+                assertEquals(m.copy(point = back.point), back)
+            } else if (m is EudMessage.Sos && m.point != null) {
+                back as EudMessage.Sos
+                assertEquals(m.copy(point = back.point), back)
+            } else assertEquals(m, back)
+        }
+    }
+
+    @Test fun pliIsSmall() {
+        val b = EudCodec.encode(EudMessage.Pli("Alpha", GeoPoint(45.1, -110.9, 1800.0), 1_765_000_000, 1.0, 90.0, 80, 4))
+        assertTrue(b.size < 40, "PLI is ${b.size} bytes")
+    }
+
+    @Test fun rejectsForeignPayloads() {
+        assertNull(EudCodec.decode(byteArrayOf()))
+        assertNull(EudCodec.decode("hello".toByteArray()))
+        assertNull(EudCodec.decode(byteArrayOf(EudCodec.MAGIC, 1, 0x0A, 0x7F)))
+    }
+}
+
+class GeoTest {
+    @Test fun distanceAndBearing() {
+        // Denver -> Colorado Springs ~ 102 km, roughly south
+        val den = GeoPoint(39.7392, -104.9903); val cos = GeoPoint(38.8339, -104.8214)
+        assertEquals(101_600.0, Geo.distanceM(den, cos), 1_000.0)
+        val b = Geo.bearingDeg(den, cos)
+        assertTrue(b in 165.0..175.0, "bearing $b")
+        assertEquals("S", Geo.cardinal(b))
+        val back = Geo.destination(den, Geo.distanceM(den, cos), b)
+        assertEquals(cos.lat, back.lat, 1e-4); assertEquals(cos.lon, back.lon, 1e-4)
+    }
+
+    @Test fun mgrsKnownPoints() {
+        // 10 m precision.
+        val cases = mapOf(
+            GeoPoint(38.8895, -77.0352) to "18S UJ 2348 0648",   // Washington Monument
+            GeoPoint(0.0, 0.0) to "31N AA 6602 0000",            // equator / prime meridian (NGA reference)
+            GeoPoint(39.7392, -104.9903) to "13S ED 0083 9881",  // Denver (on zone 13 central meridian)
+        )
+        val wrong = cases.mapNotNull { (p, want) -> Mgrs.toMgrs(p, 4).let { if (it != want) "$p want $want got $it" else null } }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+}
+
+class SunTest {
+    @Test fun denverSolsticeMatchesNoaa() {
+        // NOAA: Denver 2025-06-21 sunrise 05:32 MDT, sunset 20:31 MDT
+        val d = SunTimes.forDate(LocalDate.of(2025, 6, 21), 39.7392, -104.9903)
+        val z = ZoneId.of("America/Denver")
+        val rise = d.sunrise!!.atZone(z).toLocalTime()
+        val set = d.sunset!!.atZone(z).toLocalTime()
+        assertTrue(abs(rise.toSecondOfDay() - (5 * 3600 + 32 * 60)) < 150, "sunrise $rise")
+        assertTrue(abs(set.toSecondOfDay() - (20 * 3600 + 31 * 60)) < 150, "sunset $set")
+        assertEquals(d.sunrise!!.minusSeconds(1800), d.legalLightStart)
+    }
+
+    @Test fun polarNightHasNoSunrise() {
+        assertNull(SunTimes.forDate(LocalDate.of(2025, 12, 21), 80.0, 15.0).sunrise)
+    }
+}
+
+class GpxKmlTest {
+    @Test fun importsGpx() {
+        val gpx = """<?xml version="1.0"?>
+            <gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+              <wpt lat="45.1" lon="-110.2"><ele>1800</ele><name>Truck parking</name></wpt>
+              <wpt lat="45.2" lon="-110.3"><name>Ridge stand</name><desc>east facing</desc></wpt>
+              <trk><name>Ridge loop</name><trkseg><trkpt lat="45.1" lon="-110.2"/><trkpt lat="45.2" lon="-110.3"/></trkseg></trk>
+            </gpx>"""
+        val r = GpxKml.import(gpx.byteInputStream(), "me")
+        assertEquals(2, r.waypoints.size)
+        assertEquals(WaypointType.VEHICLE, r.waypoints[0].type)
+        assertEquals(WaypointType.STAND, r.waypoints[1].type)
+        assertEquals("east facing", r.waypoints[1].note)
+        assertEquals(1, r.tracks.size)
+        // export -> import round trip
+        val again = GpxKml.import(GpxKml.exportGpx(r.waypoints, r.tracks).byteInputStream(), "me")
+        assertEquals(r.waypoints.map { it.name }, again.waypoints.map { it.name })
+    }
+
+    @Test fun importsKmlPropertyLine() {
+        val kml = """<kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+            <Placemark><name>Spring</name><Point><coordinates>-110.5,45.5,0</coordinates></Point></Placemark>
+            <Placemark><name>Lease boundary</name><Polygon><outerBoundaryIs><LinearRing><coordinates>
+              -110.1,45.1 -110.2,45.1 -110.2,45.2 -110.1,45.1
+            </coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+            </Document></kml>"""
+        val r = GpxKml.import(kml.byteInputStream(), "me")
+        assertEquals(WaypointType.WATER, r.waypoints.single().type)
+        assertEquals(45.5, r.waypoints.single().point.lat)
+        assertEquals(4, r.tracks.single().points.size)
+    }
+
+    @Test fun rejectsDoctype() {
+        val evil = """<?xml version="1.0"?><!DOCTYPE gpx [<!ENTITY x SYSTEM "file:///etc/passwd">]><gpx>&x;</gpx>"""
+        assertFails { GpxKml.import(evil.byteInputStream(), "me") }
+    }
+}
+
+class TeamStateTest {
+    private fun pkt(from: Long, port: Int, payload: ByteArray, id: Int = 1) =
+        MeshCodec.decodeFromRadio(ProtoWriter().message(2) {
+            fixed32(1, from.toInt()); fixed32(2, -1)
+            message(4) { uint32(1, port); bytes(2, payload) }
+            fixed32(6, id)
+        }.toByteArray())!!
+
+    @Test fun pliChatAndSosFlow() {
+        var s = TeamState().reduce(RadioEvent.MyInfo(1), 0).state
+        val p = GeoPoint(45.0, -110.0)
+        s = s.reduce(pkt(2, PortNum.PRIVATE_APP, EudCodec.encode(EudMessage.Pli("Bravo", p, 100, batteryPct = 50))), 1000).state
+        assertEquals("Bravo", s.team.single().callsign)
+        assertTrue(s.team.single().isEud)
+        assertEquals(50, s.team.single().batteryPct)
+
+        val chat = s.reduce(pkt(2, PortNum.TEXT_MESSAGE_APP, "on the ridge".toByteArray(), id = 9), 2000)
+        assertEquals("Bravo", chat.state.chat.single().fromName)
+        assertIs<TeamState.Effect.ChatReceived>(chat.effects.single())
+        // duplicate delivery is ignored
+        assertEquals(1, chat.state.reduce(pkt(2, PortNum.TEXT_MESSAGE_APP, "on the ridge".toByteArray(), id = 9), 2100).state.chat.size)
+
+        val sos = chat.state.reduce(pkt(2, PortNum.PRIVATE_APP, EudCodec.encode(EudMessage.Sos("Bravo", p, "hurt", 200))), 3000)
+        assertIs<TeamState.Effect.SosReceived>(sos.effects.single())
+        assertEquals(1, sos.state.activeSos.size)
+        val cancelled = sos.state.reduce(pkt(2, PortNum.PRIVATE_APP, EudCodec.encode(EudMessage.SosCancel("Bravo", 300))), 4000).state
+        assertTrue(cancelled.activeSos.isEmpty())
+    }
+
+    @Test fun nodeDbDoesNotOverrideEudCallsign() {
+        var s = TeamState(myNodeNum = 1)
+        s = s.onEud(2, EudMessage.Pli("Bravo", GeoPoint(1.0, 1.0), 100), 0).state
+        s = s.reduce(RadioEvent.Node(2, eud.core.mesh.NodeUser("!2", "Meshtastic 1a2b", "1a2b"), null, null, 50, null), 0).state
+        assertEquals("Bravo", s.members[2]!!.callsign)
+    }
+
+    @Test fun deletedWaypointIsNotResurrected() {
+        var s = TeamState(myNodeNum = 1)
+        val add = EudMessage.WaypointAdd("w1", "Camp", WaypointType.CAMP, GeoPoint(1.0, 1.0), 100)
+        s = s.onEud(2, add, 0).state
+        s = s.onEud(2, EudMessage.WaypointDelete("w1"), 0).state
+        s = s.onEud(3, add, 0).state
+        assertTrue(s.waypoints.isEmpty())
+    }
+}

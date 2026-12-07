@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Eud" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF101410</item>
+        <item name="android:statusBarColor">#FF101410</item>
+        <item name="android:navigationBarColor">#FF101410</item>
+    </style>
+</resources>
