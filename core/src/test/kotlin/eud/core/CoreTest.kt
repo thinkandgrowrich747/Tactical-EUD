@@ -255,3 +255,25 @@ class TeamStateTest {
         assertTrue(s.waypoints.isEmpty())
     }
 }
+
+class DemoTeamTest {
+    @Test fun demoTeamPopulatesState() {
+        val now = 1_765_000_000_000L
+        val demo = eud.core.demo.DemoTeam(GeoPoint(40.34, -105.68, 2500.0), kotlin.random.Random(1))
+        var s = TeamState()
+        for (e in demo.connect(now)) s = s.reduce(e, now).state
+        assertEquals(eud.core.demo.DemoTeam.MY_NODE, s.myNodeNum)
+        assertEquals(setOf("Bravo", "Charlie", "Delta (Meshtastic)"), s.team.map { it.callsign }.toSet())
+        assertEquals(3, s.waypoints.size)
+        assertEquals(1, s.chat.size)
+        // Outgoing chat gets acked
+        s = s.addOutgoingChat(eud.core.model.ChatMessage(4242, eud.core.demo.DemoTeam.MY_NODE, "Me", "hi", now, true, false))
+        s = s.reduce(demo.ackFor(4242), now).state
+        assertEquals(true, s.chat.last().delivered)
+        val sos = s.reduce(demo.charlieSos(now), now)
+        assertEquals("Charlie", sos.state.activeSos.single().callsign)
+        assertTrue(sos.state.reduce(demo.charlieSosCancel(now), now).state.activeSos.isEmpty())
+        // Bravo actually moves
+        assertTrue(Geo.distanceM(demo.bravoPosition(now), demo.bravoPosition(now + 300_000)) > 50)
+    }
+}

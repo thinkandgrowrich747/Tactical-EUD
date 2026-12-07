@@ -50,6 +50,8 @@ APK on each phone (allow "install unknown apps" for your browser or file manager
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together and the path to an ATAK plugin.
 
+**No radios yet?** [docs/DEMO.md](docs/DEMO.md) shows how to run it on a PC with a simulated team.
+
 ## Building locally
 
 Needs JDK 17 and the Android SDK (or Android Studio):

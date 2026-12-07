@@ -6,6 +6,7 @@ import android.os.BatteryManager
 import eud.app.radio.LinkState
 import eud.app.radio.MeshtasticBle
 import eud.app.service.Notifier
+import eud.core.demo.DemoTeam
 import eud.core.io.GpxKml
 import eud.core.io.ImportResult
 import eud.core.mesh.MeshCodec
@@ -27,7 +28,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -69,7 +73,15 @@ class EudRepository(private val context: Context) {
     /** Navigation target picked on the Team/Map screens, shown on the compass. */
     val navTarget = MutableStateFlow<Pair<String, GeoPoint>?>(null)
 
-    val linkState: StateFlow<LinkState> get() = radio.state
+    // ---------------- Demo mode (no radio needed) ----------------
+    private val _demo = MutableStateFlow(false)
+    val demoMode: StateFlow<Boolean> = _demo.asStateFlow()
+    private var demoTeam: DemoTeam? = null
+    private var demoJob: Job? = null
+
+    /** Real radio state, or "connected" while the simulated team is running. */
+    val linkState: StateFlow<LinkState> = combine(radio.state, _demo) { s, d -> if (d) LinkState.Connected("Demo team") else s }
+        .stateIn(scope, SharingStarted.Eagerly, LinkState.Idle)
 
     init {
         scope.launch { radio.events.collect { onRadioEvent(it) } }
@@ -81,6 +93,74 @@ class EudRepository(private val context: Context) {
     val callsign: String get() = settings.value.callsign.ifBlank { "EUD-" + (myNode and 0xFFFF).toString(16).uppercase() }
 
     // ---------------- Inbound ----------------
+
+    fun setDemoMode(on: Boolean) {
+        if (on == _demo.value) return
+        if (on) {
+            radio.disconnect()
+            _demo.value = true
+            demoJob = scope.launch {
+                // Use real GPS if there is a fix within a few seconds, otherwise a spot in the Rockies.
+                repeat(10) { if (_myLocation.value == null) delay(500) }
+                val here = myPoint() ?: GeoPoint(40.3428, -105.6836, 2900.0).also { fakeLocation(it) }
+                val d = DemoTeam(here)
+                demoTeam = d
+                for (e in d.connect(System.currentTimeMillis())) { onRadioEvent(e); delay(150) }
+                while (isActive) {
+                    delay(15_000)
+                    if (fakeLocationActive) fakeLocation(myPoint()!!)
+                    for (e in d.tick(System.currentTimeMillis())) onRadioEvent(e)
+                }
+            }
+        } else {
+            demoJob?.cancel(); demoJob = null; demoTeam = null
+            _demo.value = false
+            fakeLocationActive = false
+            // Remove the pretend teammates, their waypoints and chat so they don't mix with real data.
+            val fake = setOf(DemoTeam.MY_NODE, DemoTeam.BRAVO, DemoTeam.CHARLIE, DemoTeam.DELTA)
+            scope.launch {
+                stateLock.withLock {
+                    _team.update { st ->
+                        st.copy(
+                            myNodeNum = st.myNodeNum.takeUnless { it == DemoTeam.MY_NODE },
+                            members = st.members - fake,
+                            waypoints = st.waypoints.filterValues { !it.id.startsWith("demo-") && it.createdBy !in setOf("Bravo", "Charlie") },
+                            chat = st.chat.filter { it.fromNode !in fake },
+                        )
+                    }
+                }
+            }
+            settings.value.radioAddress?.let { radio.connect(it) }
+        }
+    }
+
+    /** Demo: make Charlie send (or cancel) an SOS. */
+    fun demoCharlieSos(active: Boolean) = scope.launch {
+        val d = demoTeam ?: return@launch
+        onRadioEvent(if (active) d.charlieSos(System.currentTimeMillis()) else d.charlieSosCancel(System.currentTimeMillis()))
+    }
+
+    @Volatile private var fakeLocationActive = false
+    private fun fakeLocation(p: GeoPoint) {
+        fakeLocationActive = true
+        _myLocation.value = Location("demo").apply {
+            latitude = p.lat; longitude = p.lon; altitude = p.altM ?: 0.0; accuracy = 5f; time = System.currentTimeMillis()
+        }
+    }
+
+    /** Sends one ToRadio frame: to the radio, or to the simulated team in demo mode. */
+    private suspend fun transmit(toRadio: ByteArray, packetId: Int, isChat: Boolean): Boolean {
+        val d = demoTeam
+        if (_demo.value) {
+            if (d != null) scope.launch {
+                delay(1_500)
+                onRadioEvent(d.ackFor(packetId.toLong() and 0xFFFFFFFFL))
+                if (isChat) { delay(Random.nextLong(3_000, 8_000)); onRadioEvent(d.chatReply()) }
+            }
+            return true
+        }
+        return radio.send(toRadio)
+    }
 
     private suspend fun onRadioEvent(ev: RadioEvent) {
         val result = stateLock.withLock {
@@ -114,10 +194,14 @@ class EudRepository(private val context: Context) {
     /** Sends an EUD message over the mesh and applies it to our own state. */
     private suspend fun sendEud(m: EudMessage, wantAck: Boolean = false): Boolean {
         stateLock.withLock { _team.value = _team.value.onEud(myNode, m, System.currentTimeMillis()).state }
-        return radio.send(MeshCodec.sendPacket(newPacketId(), PortNum.PRIVATE_APP, EudCodec.encode(m), wantAck = wantAck))
+        val id = newPacketId()
+        return transmit(MeshCodec.sendPacket(id, PortNum.PRIVATE_APP, EudCodec.encode(m), wantAck = wantAck), id, isChat = false)
     }
 
-    fun updateLocation(loc: Location) { _myLocation.value = loc }
+    fun updateLocation(loc: Location) {
+        if (fakeLocationActive && loc.provider != "demo") fakeLocationActive = false // real GPS wins
+        _myLocation.value = loc
+    }
 
     fun myPoint(): GeoPoint? = _myLocation.value?.let { GeoPoint(it.latitude, it.longitude, if (it.hasAltitude()) it.altitude else null) }
 
@@ -144,7 +228,7 @@ class EudRepository(private val context: Context) {
         stateLock.withLock {
             _team.value = _team.value.addOutgoingChat(ChatMessage(id.toLong() and 0xFFFFFFFFL, myNode, callsign, t, System.currentTimeMillis(), true, false))
         }
-        val ok = radio.send(MeshCodec.sendText(id, t))
+        val ok = transmit(MeshCodec.sendText(id, t), id, isChat = true)
         if (!ok) stateLock.withLock {
             _team.update { s -> s.copy(chat = s.chat.map { if (it.outgoing && it.id == (id.toLong() and 0xFFFFFFFFL)) it.copy(delivered = false) else it }) }
         }

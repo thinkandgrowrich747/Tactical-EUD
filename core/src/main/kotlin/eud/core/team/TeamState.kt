@@ -91,7 +91,7 @@ data class TeamState(
             PortNum.ROUTING_APP -> {
                 // ACK/NAK for one of our packets: request_id is the id we sent.
                 val req = p.requestId ?: return Result(this)
-                val ok = MeshCodec.routingErrorReason(p.payload) == 0
+                val ok = (MeshCodec.routingErrorReason(p.payload) ?: 0) == 0 // proto3: absent = NONE
                 Result(copy(chat = chat.map { if (it.outgoing && it.id == req && it.delivered != true) it.copy(delivered = ok) else it }))
             }
             PortNum.PRIVATE_APP -> {

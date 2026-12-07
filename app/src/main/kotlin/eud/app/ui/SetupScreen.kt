@@ -115,6 +115,20 @@ fun SetupScreen(repo: EudRepository) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Setup", style = MaterialTheme.typography.headlineSmall)
 
+        val demo by repo.demoMode.collectAsStateWithLifecycle()
+        Section("Demo mode")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Simulated team (no radio needed)", Modifier.weight(1f))
+            Switch(demo, { repo.setDemoMode(it) })
+        }
+        Text("Adds pretend teammates Bravo (walking), Charlie (in a stand) and Delta (a plain Meshtastic radio) around you, " +
+            "so you can try the map, chat and SOS on a PC emulator or a phone without radios. Turning it off removes them.",
+            style = MaterialTheme.typography.bodySmall)
+        if (demo) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { repo.demoCharlieSos(true) }) { Text("Charlie sends SOS") }
+            OutlinedButton(onClick = { repo.demoCharlieSos(false) }) { Text("Charlie cancels") }
+        }
+
         Section("Callsign")
         var cs by remember(settings.callsign) { mutableStateOf(settings.callsign) }
         Row(verticalAlignment = Alignment.CenterVertically) {
