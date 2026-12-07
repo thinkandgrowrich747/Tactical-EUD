@@ -23,21 +23,21 @@ class AdsbReceiver {
             soTimeout = 1_000
             bind(InetSocketAddress(Gdl90.UDP_PORT))
         }
-        @Volatile var running = true
+        val running = java.util.concurrent.atomic.AtomicBoolean(true)
         val t = thread(name = "adsb-udp", isDaemon = true) {
             val buf = ByteArray(8192)
-            while (running) {
+            while (running.get()) {
                 try {
                     val p = DatagramPacket(buf, buf.size)
                     socket.receive(p)
                     trySend(buf.copyOfRange(0, p.length))
                 } catch (_: SocketTimeoutException) {
                 } catch (e: Exception) {
-                    if (running) close(e)
+                    if (running.get()) close(e)
                     break
                 }
             }
         }
-        awaitClose { running = false; socket.close(); t.interrupt() }
+        awaitClose { running.set(false); socket.close(); t.interrupt() }
     }.flowOn(Dispatchers.IO)
 }
